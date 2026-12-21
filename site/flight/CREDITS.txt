@@ -1,0 +1,4 @@
+Earth by day: NASA Blue Marble. New Zealand relief: NASA Blue Marble and Natural Earth.
+Earth's clouds and city lights: Solar System Scope (solarsystemscope.com), CC BY 4.0, adapted.
+Coastlines: GSHHG. Hills, street lights and the townhouses are drawn for this invite and are not survey data.
+3D: three.js (MIT).

@@ -1,0 +1,7 @@
+{
+  "name": "nye-flight",
+  "private": true,
+  "scripts": { "build": "esbuild main.js --bundle --minify --format=iife --target=es2020,safari15 --outfile=../site/journey.js" },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

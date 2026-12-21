@@ -5,7 +5,7 @@ const Sparks = (() => {
   const sky = document.getElementById('sky')
   const ctx = sky.getContext('2d')
   const GOLD = [255, 211, 122], WHITE = [255, 247, 232], EMBER = [255, 107, 74], FROST = [143, 227, 255]
-  let W = 0, H = 0, DPR = 1, parts = [], glints = [], frame = 0, last = 0
+  let W = 0, H = 0, DPR = 1, parts = [], glints = [], frame = 0, last = 0, quiet = false
 
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2)
@@ -22,6 +22,7 @@ const Sparks = (() => {
   }
 
   function drawGlints(t) {
+    if (quiet) return
     for (const g of glints) {
       const a = reduce ? 0.45 : 0.18 + 0.5 * Math.pow((Math.sin(g.p + t * 0.001 * g.s) + 1) / 2, 3)
       ctx.fillStyle = `rgba(255,226,170,${a})`
@@ -109,12 +110,12 @@ const Sparks = (() => {
     parts = parts.filter(p => p.life < p.max)
     for (const [x, y, o] of born) spark(x, y, o)
     ctx.globalCompositeOperation = 'source-over'
-    if (parts.length || !reduce) requestAnimationFrame(loop)
+    if (parts.length || (!reduce && !quiet)) requestAnimationFrame(loop)
     else awake = false
   }
 
   // The hero name, written in sparkler light like a long-exposure photo.
-  async function writeName(canvas, text, instant = false) {
+  async function writeName(canvas, text, instant = false, max = 150) {
     const box = canvas.parentElement
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     try { await document.fonts.load('120px Sacramento') } catch (e) {}
@@ -125,7 +126,7 @@ const Sparks = (() => {
     c.font = `${size}px Sacramento`
     const m0 = c.measureText(text)
     const inkW = Math.max(m0.width, (m0.actualBoundingBoxLeft || 0) + (m0.actualBoundingBoxRight || m0.width))
-    size = Math.max(28, Math.min(150, Math.floor(size * (cw * 0.88) / Math.max(1, inkW))))
+    size = Math.max(28, Math.min(max, Math.floor(size * (cw * 0.88) / Math.max(1, inkW))))
     const font = `${size}px Sacramento`
     c.font = font
     const mt = c.measureText(text)
@@ -210,9 +211,12 @@ const Sparks = (() => {
     })
   }
 
+  // The house scene has its own stars, so the drifting glitter rests while it is showing.
+  function setQuiet(on) { quiet = on; ctx.clearRect(0, 0, W, H); if (on) return; if (reduce) drawGlints(0); else wake() }
+
   addEventListener('resize', resize)
   resize()
   if (!reduce) wake()
 
-  return { emit, burst, burstAt, finale, writeName, attachHero, reduce, colours: { GOLD, WHITE, EMBER, FROST } }
+  return { emit, burst, burstAt, finale, writeName, attachHero, setQuiet, reduce, colours: { GOLD, WHITE, EMBER, FROST } }
 })()

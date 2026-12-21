@@ -12,19 +12,21 @@
 <meta property="og:title" content="You’re invited to New Year’s Eve">
 <meta property="og:description" content="Thursday 31 December, from 7pm, in Brooklyn.">
 <meta property="og:url" content="__SITE__/">
-<meta property="og:image" content="__SITE__/preview.jpg">
+<meta property="og:image" content="__SITE__/preview.jpg?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A glowing 6 turning into a 7">
+<meta property="og:image:alt" content="A row of townhouses at night, one lit up with a party inside">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/sacramento.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="preload" href="journey.js?v=3" as="script">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
+<div id="scene" aria-hidden="true" hidden><canvas id="house"></canvas></div>
 <canvas id="sky" aria-hidden="true"></canvas>
 
 <main id="loading" class="screen" aria-label="Opening your invite">
@@ -33,18 +35,45 @@
 </main>
 
 <main id="missing" class="screen" hidden>
-  <h1 id="missingTitle">This page needs your invite link</h1>
-  <p id="missingText">Open the link you were sent. It has your name in it.</p>
+  <h1 id="missingTitle">Open your invite</h1>
+  <p id="missingText">Sign in with your name and PIN, or open the link you were sent.</p>
+  <form id="signIn" class="sign-in">
+    <label class="field"><span>Your name</span><input id="siName" maxlength="60" autocomplete="username" required></label>
+    <label class="field"><span>PIN</span><input id="siPin" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" required></label>
+    <p id="siError" class="step-error" role="alert"></p>
+    <button class="next">Open my invite</button>
+    <p class="hint">No PIN yet? Open your link once and set one. If you’ve lost the link, ask the person who invited you.</p>
+  </form>
   <button type="button" id="retry" class="ghost" hidden>Try again</button>
 </main>
 
-<div id="intro" class="intro" hidden role="dialog" aria-modal="true" aria-label="Your invitation">
+<div id="intro" class="intro" hidden role="dialog" aria-modal="true" aria-label="Your invitation" tabindex="-1">
   <button type="button" id="skip" class="skip">Skip</button>
   <div class="intro-stage" id="introStage">
     <canvas id="introName" aria-hidden="true"></canvas>
     <p id="introLine" aria-live="polite"></p>
-    <div id="introFlip" class="flip" hidden aria-hidden="true"><span class="six">6</span><span class="fuse"><i></i></span><span class="seven">7</span></div>
   </div>
+  <p id="month" class="month" aria-hidden="true" hidden><b id="monthName"></b><span id="monthYear">2026</span></p>
+  <p id="caption" class="caption" aria-live="polite"></p>
+</div>
+
+<div id="steps" class="steps" hidden role="dialog" aria-modal="true" aria-labelledby="stepQ">
+  <form id="stepForm" class="sheet" novalidate>
+    <div class="sheet-top">
+      <button type="button" id="stepBack" class="text-btn">Back</button>
+      <ol id="stepBulbs" class="step-bulbs" aria-hidden="true"></ol>
+      <button type="button" id="stepLater" class="text-btn">Later</button>
+    </div>
+    <div id="stepBody" class="step-body">
+      <h2 id="stepQ" tabindex="-1"></h2>
+      <p id="stepHint" class="hint"></p>
+      <div id="stepMain"></div>
+    </div>
+    <div class="sheet-foot">
+      <p id="stepError" class="step-error" role="alert"></p>
+      <button id="stepNext" class="next">Continue</button>
+    </div>
+  </form>
 </div>
 
 <main id="invite" hidden>
@@ -53,11 +82,13 @@
   <header class="hero" id="hero">
     <div class="name-wrap" aria-hidden="true"><canvas id="nameCanvas"></canvas></div>
     <h1 class="to" id="heroTitle" tabindex="-1"><span class="sr-only" id="heroName"></span><span id="heroLine">You’re invited to New Year’s Eve</span></h1>
-    <div class="flip" role="img" aria-label="2026 turning into 2027">
-      <span class="six">6</span><span class="fuse" aria-hidden="true"><i></i></span><span class="seven">7</span>
-    </div>
     <p class="when" id="whenLine"></p>
     <p class="countdown" id="countdown" role="timer" aria-live="off"></p>
+    <a class="place" id="directions" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a7.2 7.2 0 0 0-7.2 7.2c0 5 5.4 10.6 6.6 11.8.33.33.87.33 1.2 0 1.2-1.2 6.6-6.8 6.6-11.8A7.2 7.2 0 0 0 12 2Zm0 9.9a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>
+      <span class="place-text"><b id="dWhere"></b><span id="dTown"></span></span>
+      <span class="go">Directions</span>
+    </a>
   </header>
 
   <section class="rsvp panel" id="rsvp" aria-labelledby="rsvpQ">
@@ -68,42 +99,35 @@
       <button type="button" data-status="no">Can’t make it</button>
     </div>
     <p id="rsvpNote" class="note" aria-live="polite"></p>
+    <button type="button" id="calendar" class="ghost">Add to calendar</button>
     <div id="plusBox" class="plus" hidden>
-      <div class="plus-row">
-        <p class="plus-label" id="plusQ">Bringing anyone? <span id="plusMax"></span></p>
-        <div class="stepper" role="group" aria-labelledby="plusQ">
-          <button type="button" id="plusMinus" aria-label="One fewer person">−</button>
-          <output id="plusOut" aria-live="polite">0</output>
-          <button type="button" id="plusPlus" aria-label="One more person">+</button>
-        </div>
-      </div>
-      <label class="field" id="plusNamesWrap" hidden>
-        <span>Their names</span>
-        <input id="plusNames" maxlength="80" autocomplete="off">
-      </label>
+      <p class="plus-label" id="plusQ"></p>
+      <button type="button" id="plusChange" class="ghost"></button>
     </div>
   </section>
 
-  <section class="block details" aria-label="Where and what to bring">
-    <p class="addr"><span id="dWhere"></span> <a id="directions" target="_blank" rel="noopener">Directions</a></p>
-    <ul id="infoList" class="plain"></ul>
-    <button type="button" id="calendar" class="ghost">Add to calendar</button>
+  <section class="rules" id="rules" aria-labelledby="rulesQ">
+    <h2 id="rulesQ">House rules</h2>
+    <ul id="infoList"></ul>
   </section>
 
-  <section class="block">
-    <form id="snackForm">
-      <label for="snackInput" class="q">What snack are you bringing?</label>
-      <ul id="snackList" class="list"></ul>
-      <div class="inline"><input id="snackInput" maxlength="60" autocomplete="off" placeholder="e.g. Chips and dip"><button>Save</button></div>
-    </form>
+  <section class="block guests-all" id="guestList" aria-labelledby="crowdQ">
+    <h2 class="q big" id="crowdQ">Guest list</h2>
+    <p id="crowdNote" class="hint"></p>
+    <ul id="crowdList" class="people"></ul>
   </section>
 
-  <section class="block">
-    <form id="songForm">
-      <label for="songInput" class="q">What song do you want played?</label>
-      <ul id="songList" class="list"></ul>
-      <div class="inline"><input id="songInput" maxlength="100" autocomplete="off" placeholder="Song – artist"><button>Add</button></div>
-    </form>
+  <section class="block" aria-labelledby="foodQ">
+    <h2 class="q big" id="foodQ">What everyone’s bringing</h2>
+    <ul id="foodList" class="list"></ul>
+    <button type="button" id="foodAdd" class="ghost"></button>
+  </section>
+
+  <section class="block" aria-labelledby="songQ">
+    <h2 class="q big" id="songQ">Music requests</h2>
+    <ul id="vibeList" class="vibes"></ul>
+    <ul id="songList" class="list songs"></ul>
+    <button type="button" id="songAdd" class="ghost"></button>
   </section>
 
   <section class="block">
@@ -119,10 +143,10 @@
     </div>
   </section>
 
-  <section class="block crowd" aria-labelledby="crowdQ">
-    <p class="q" id="crowdQ"></p>
-    <ul id="crowdList" class="chips"></ul>
-    <p id="crowdNote" class="hint"></p>
+  <section class="block" aria-labelledby="accessQ">
+    <h2 class="q big" id="accessQ">Open your invite anywhere</h2>
+    <p id="accessText" class="hint"></p>
+    <div class="btns"><button type="button" id="pinSet" class="ghost"></button><button type="button" id="linkCopy" class="ghost">Copy my link</button></div>
   </section>
 
   <footer class="foot">
@@ -130,7 +154,9 @@
     <div class="foot-links">
       <button type="button" id="replayIntro" class="text-btn">Play intro again</button>
       <button type="button" id="hostOpen" class="text-btn" hidden>Host tools</button>
+      <button type="button" id="signOut" class="text-btn"></button>
     </div>
+    <p class="fine" id="finePrint"></p>
   </footer>
 </main>
 
@@ -143,51 +169,75 @@
 
   <section class="stats" id="stats" aria-label="Replies"></section>
 
-  <section class="block" aria-label="Guests">
-    <div class="head-row">
-      <p class="q" id="guestCount"></p>
-      <button type="button" id="copyAll" class="ghost small">Copy all links</button>
-    </div>
-    <ul id="guestRows" class="guests"></ul>
-    <form id="addGuest" class="add">
-      <label class="field grow"><span>Add someone</span><input id="addName" maxlength="30" autocomplete="off" placeholder="Name" required></label>
-      <label class="field"><span>Plus-ones</span><select id="addPlus"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
-      <button>Add</button>
-    </form>
-  </section>
+  <nav class="tabs" id="hostTabs" aria-label="Host tools">
+    <button type="button" data-tab="guests" aria-pressed="true">Guests</button>
+    <button type="button" data-tab="food">Food and music</button>
+    <button type="button" data-tab="party">Settings</button>
+  </nav>
 
-  <section class="block">
-    <form id="annForm">
-      <label for="annInput" class="q">Message at the top of every invite</label>
-      <textarea id="annInput" maxlength="280" rows="2" placeholder="e.g. Bring a jacket, we’ll be on the deck after 10."></textarea>
-      <div class="btns"><button>Post</button><button type="button" id="annClear" class="ghost">Remove</button></div>
-    </form>
-  </section>
+  <div id="tab-guests">
+    <section class="block" aria-label="Guests">
+      <div id="guestFilter" class="opts filter"></div>
+      <ul id="guestRows" class="guests"></ul>
+      <form id="addGuest" class="add">
+        <label class="field grow"><span>Add guests. Put a comma between names to add several.</span><input id="addName" maxlength="400" autocomplete="off" placeholder="e.g. Priya, Tom H" required></label>
+        <button>Add</button>
+      </form>
+    </section>
+    <section class="block">
+      <p class="q">For the group chat</p>
+      <div class="btns"><button type="button" id="copyRemind" class="ghost">Copy a reminder</button><button type="button" id="copyList" class="ghost">Copy the guest list</button><button type="button" id="copyAll" class="ghost">Copy everyone’s links</button></div>
+    </section>
+  </div>
 
-  <section class="block">
-    <details class="edit-details">
-      <summary class="q">Change the address, start time or notes</summary>
+  <div id="tab-food" hidden>
+    <section class="block">
+      <p class="q" id="hostFoodQ"></p>
+      <ul id="hostFood" class="list"></ul>
+      <p id="hostFoodMissing" class="hint"></p>
+    </section>
+    <section class="block">
+      <p class="q">Music</p>
+      <ul id="hostVibes" class="vibes"></ul>
+      <ul id="hostSongs" class="list"></ul>
+      <button type="button" id="copyMusic" class="ghost">Copy the music list</button>
+    </section>
+    <section class="block">
+      <p class="q">Predictions</p>
+      <p id="hostSealed" class="hint"></p>
+    </section>
+  </div>
+
+  <div id="tab-party" hidden>
+    <section class="block">
+      <form id="annForm">
+        <label for="annInput" class="q">Message at the top of every invite</label>
+        <textarea id="annInput" maxlength="280" rows="2" placeholder="e.g. Bring a jacket, we’ll be on the deck after 10."></textarea>
+        <div class="btns"><button>Post</button><button type="button" id="annClear" class="ghost">Remove</button></div>
+      </form>
+    </section>
+    <section class="block" aria-labelledby="switchQ">
+      <p class="q" id="switchQ">What guests can do</p>
+      <div id="switches" class="switches"></div>
+    </section>
+    <section class="block">
+      <p class="q">Details on the invite</p>
       <form id="detailsForm" class="stack">
         <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
         <label class="field"><span>Start time on 31 December</span><input id="fStart" type="time" required></label>
         <fieldset class="info-rows">
-          <legend>Notes under the address</legend>
+          <legend>House rules</legend>
           <div id="infoRows"></div>
         </fieldset>
-        <button>Save</button>
+        <label class="field"><span>Fine print at the bottom. Leave empty to hide it.</span><textarea id="fFine" maxlength="400" rows="4"></textarea></label>
+        <button>Save details</button>
       </form>
-    </details>
-  </section>
-
-  <section class="block">
-    <p class="q">Song requests:</p>
-    <ul id="hostSongs" class="list"></ul>
-    <p id="hostSealed" class="hint"></p>
-  </section>
+    </section>
+  </div>
 </main>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="sparks.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="sparks.js?v=4" defer></script>
+<script src="app.js?v=6" defer></script>
 </body>
 </html>
