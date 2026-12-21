@@ -1,4 +1,4 @@
-name: Dunesday
+name: Party invite
 on:
   push:
     branches: [main]

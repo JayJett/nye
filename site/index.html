@@ -1,27 +1,210 @@
 <!doctype html>
-<html lang="en-NZ"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070909"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.webmanifest">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Dunesday"><meta property="og:title" content="Dunesday • Saturday 19 December"><meta property="og:description" content="Two films. One Saturday. Choose your seat at Queensgate and settle the lunch debate."><meta property="og:url" content="https://jayjett.github.io/Dunesday/"><meta property="og:image" content="https://jayjett.github.io/Dunesday/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Dunesday at Queensgate, 19 December"><meta name="twitter:card" content="summary_large_image"><title>Dunesday • 19 December</title>
-<link rel="stylesheet" href="film.css?v=7">
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#120c24">
+<meta name="robots" content="noindex,nofollow">
+<title>You’re invited · New Year’s Eve</title>
+<meta name="description" content="Thursday 31 December, from 7pm in Brooklyn. Open your invite to RSVP.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="New Year’s Eve">
+<meta property="og:title" content="You’re invited: New Year’s Eve ✦ 6 → 7">
+<meta property="og:description" content="Thursday 31 December, from 7pm in Brooklyn. Open your invite to RSVP.">
+<meta property="og:url" content="https://jayjett.github.io/Dunesday/">
+<meta property="og:image" content="https://jayjett.github.io/Dunesday/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A sparkler-lit 6 turning into a 7 for New Year’s Eve">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/sacramento.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=1">
+</head>
 <body>
-<div id="sky"><canvas id="desert"></canvas><canvas id="doom"></canvas><canvas id="dust"></canvas></div>
-<canvas id="weather" aria-hidden="true"></canvas><div id="projection" aria-live="polite" hidden></div><div id="finale" hidden></div><header><button id="share">Share invite ↗</button><button id="profile" hidden>My profile</button><button id="audio">Sound off</button></header>
-<main id="gate">
+<canvas id="sky" aria-hidden="true"></canvas>
 
-<h1>DUNESDAY</h1>
-<p>Two films. One Saturday. An irresponsible amount of popcorn.</p>
-<form id="entry"><label>Your name<input id="guest" required maxlength="24" autocomplete="given-name" placeholder="First name"></label><label>Invite code<input id="code" type="password" autocapitalize="characters" required placeholder="ALL CAPS" autocomplete="off"></label><button class="primary">Begin the double feature &nbsp; →</button></form>
-<button id="recover">Recover my booking</button><small>Saturday 19 December 2026 &nbsp; · &nbsp; Event Cinemas</small></main>
-<main id="loading" hidden aria-label="Loading your tickets"><div></div><div></div><div></div></main><main id="offline" hidden></main>
-<div id="intro" hidden><div id="line"></div></div>
-<main id="show" hidden><div id="alert" hidden role="status"></div><div id="quietNotice" hidden></div><h2 id="chapter"></h2><div id="next"></div><div id="clock" role="timer"></div><button id="dispatch" hidden></button><button id="wallet">My tickets</button><aside id="news" hidden role="status"></aside>
-<nav><button data-tab="F" aria-label="Dune: Part Three, IMAX"><span class="logo dune"><img alt="Dune: Part Three" src="dune.webp"></span>11:30 am · IMAX</button><button data-tab="E" aria-label="Avengers: Doomsday, V-Max"><span class="logo marvel"><img alt="Avengers: Doomsday" src="avengers.webp"></span>4:50 pm · V-Max</button></nav>
-<button id="undo" hidden></button><button id="updates" hidden></button><section id="room"></section>
-<section id="meeting"><h3>Meet the crew</h3><p id="spot"></p><div class="flex"><a id="directions" target="_blank" rel="noopener">Directions ↗</a><button id="here">I’m here</button></div></section><section id="lunch"><h3>Where are we eating?</h3><p id="decision"></p><div id="places"></div><form id="suggest"><input id="idea" required maxlength="55" placeholder="Suggest a lunch spot" aria-label="Lunch suggestion"><button>Add</button></form></section>
-<section><h3>Event Cinemas Queensgate</h3>
-<p><b>11:30 am</b> &nbsp; Dune: Part Three · IMAX</p><p><b id="interval">Interval</b> &nbsp; Lunch. Rehydrate after Arrakis.</p><p><b>4:50 pm</b> &nbsp; Avengers: Doomsday · V-Max</p><p><b>Afterwards</b> &nbsp; Drinks if we survive. TBC.</p>
-<button id="calendar">Add my screenings to calendar</button></section>
-<section><h3>Who’s coming</h3><div id="crew"></div><h3>My snacks</h3><div id="snackList"></div><form id="snacks"><input aria-label="Cinema snack" id="snack" placeholder="Add a snack…" maxlength="36"><button>Add</button></form><h3>Which film wins the day?</h3><p>Tap your pick again to clear it.</p><div id="votes"></div></section>
-<div class="flex utilities"><button id="install">Add to iPhone</button><button id="backup">Get my recovery key</button></div><footer><button id="replay">Replay opening</button><button id="admin">Host</button><span id="sync"></span></footer></main>
-<dialog id="modal"><h3 id="title"></h3><p id="details"></p><div id="actions"></div><button onclick="this.parentElement.close()">Close</button></dialog>
-<div role="status" id="toast" hidden></div>
-<script src="scene.js?v=7"></script><script src="festival.js?v=7"></script><script src="experience.js?v=7"></script><script src="app.js?v=7"></script></body></html>
+<main id="loading" class="screen" aria-label="Opening your invite">
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+  <p>Lighting the sparklers…</p>
+</main>
+
+<main id="missing" class="screen" hidden>
+  <p class="eyebrow">✦ New Year’s Eve ✦</p>
+  <h1 id="missingTitle">This invite is personal</h1>
+  <p id="missingText">Open the link you were sent. It has your name on it.</p>
+  <button id="retry" class="ghost" hidden>Try again</button>
+</main>
+
+<div id="invite" hidden>
+  <aside id="banner" class="banner" hidden>
+    <p class="banner-from">Update from <span id="bannerFrom"></span> · <span id="bannerWhen"></span></p>
+    <p id="bannerText"></p>
+  </aside>
+
+  <header class="hero" id="hero">
+    <h1 class="sr-only" id="heroTitle"></h1>
+    <p class="eyebrow" aria-hidden="true">You’re invited,</p>
+    <div class="name-wrap" aria-hidden="true"><canvas id="nameCanvas"></canvas></div>
+    <p class="to" aria-hidden="true">to New Year’s Eve</p>
+    <div class="flip" role="img" aria-label="Six turning into seven: 2026 into 2027">
+      <span class="six">6</span>
+      <span class="fuse" aria-hidden="true"><i></i></span>
+      <span class="seven">7</span>
+    </div>
+    <p class="when" id="whenLine"></p>
+    <p class="countdown" id="countdown" role="timer" aria-live="off"></p>
+  </header>
+
+  <section class="rsvp panel" id="rsvp" aria-labelledby="rsvpTitle">
+    <h2 id="rsvpTitle">Are you coming?</h2>
+    <div class="choices" role="group" aria-label="Your reply">
+      <button type="button" data-status="yes">I’m in</button>
+      <button type="button" data-status="maybe">Maybe</button>
+      <button type="button" data-status="no">Can’t make it</button>
+    </div>
+    <p id="rsvpNote" class="note" aria-live="polite"></p>
+    <div id="plusBox" class="plus" hidden>
+      <div class="plus-row">
+        <p class="plus-label">Bringing anyone?<span id="plusMax"></span></p>
+        <div class="stepper">
+          <button type="button" id="plusMinus" aria-label="One fewer guest">−</button>
+          <output id="plusOut" aria-live="polite">0</output>
+          <button type="button" id="plusPlus" aria-label="One more guest">+</button>
+        </div>
+      </div>
+      <label class="field" id="plusNamesWrap" hidden>
+        <span>Their names (optional)</span>
+        <input id="plusNames" maxlength="80" autocomplete="off" placeholder="e.g. Ella and Jo">
+      </label>
+    </div>
+  </section>
+
+  <section class="block details" aria-labelledby="detailsTitle">
+    <h2 id="detailsTitle">The details</h2>
+    <dl id="detailList">
+      <div><dt>When</dt><dd id="dWhen"></dd></div>
+      <div><dt>Where</dt><dd><span id="dWhere"></span><a id="directions" target="_blank" rel="noopener">Directions ↗</a></dd></div>
+    </dl>
+    <button type="button" id="calendar" class="ghost">Add to my calendar</button>
+  </section>
+
+  <section class="block dress" aria-labelledby="dressTitle">
+    <p class="eyebrow">Dress code</p>
+    <h2 id="dressTitle" class="dress-title"><span class="six">6</span> <span class="seven">7</span></h2>
+    <p id="dressText" class="lead"></p>
+    <p class="q">Which are you repping?</p>
+    <div class="teams" role="group" aria-label="Pick your team">
+      <button type="button" data-team="6" class="team t6"><b>Team 6</b><span>Send ’26 off in style</span></button>
+      <button type="button" data-team="7" class="team t7"><b>Team 7</b><span>Dressed for ’27 already</span></button>
+    </div>
+    <div class="tally" aria-live="polite">
+      <div class="bar" aria-hidden="true"><i id="tallySix"></i><i id="tallySeven"></i></div>
+      <p id="tallyText"></p>
+    </div>
+  </section>
+
+  <section class="block snacks" aria-labelledby="snackTitle">
+    <h2 id="snackTitle">Snack board</h2>
+    <p class="lead">Claim what you’re bringing so we don’t end up with nine bags of chips.</p>
+    <ul id="snackList" class="list"></ul>
+    <form id="snackForm" class="inline">
+      <input id="snackInput" maxlength="60" autocomplete="off" placeholder="I’ll bring…" aria-label="What snack you’re bringing">
+      <button>Claim</button>
+    </form>
+  </section>
+
+  <section class="block playlist" aria-labelledby="songTitle">
+    <h2 id="songTitle">Playlist requests</h2>
+    <p class="lead">One song you need to hear before midnight.</p>
+    <ul id="songList" class="list"></ul>
+    <form id="songForm" class="inline">
+      <input id="songInput" maxlength="100" autocomplete="off" placeholder="Song – artist" aria-label="Your song request">
+      <button>Request</button>
+    </form>
+  </section>
+
+  <section class="block sealed" aria-labelledby="predTitle">
+    <p class="eyebrow" id="sealedEyebrow">Sealed until midnight</p>
+    <h2 id="predTitle">Your 2027 prediction</h2>
+    <p class="lead" id="predLead">Write one. Everyone’s get revealed at 12. No peeking, not even the host.</p>
+    <form id="predForm">
+      <textarea id="predInput" maxlength="160" rows="2" placeholder="By this time next year…" aria-label="Your prediction for 2027"></textarea>
+      <div class="pred-foot"><span id="sealedCount"></span><button>Seal it</button></div>
+    </form>
+    <ul id="predList" class="reveal" hidden></ul>
+  </section>
+
+  <section class="block crowd" aria-labelledby="crowdTitle">
+    <h2 id="crowdTitle">Who’s coming</h2>
+    <ul id="crowdList" class="chips"></ul>
+    <p id="crowdNote" class="lead"></p>
+  </section>
+
+  <footer class="foot">
+    <p id="hostedBy"></p>
+    <button type="button" id="hostOpen" class="host-btn" hidden>Host tools</button>
+  </footer>
+</div>
+
+<div id="hostView" hidden>
+  <header class="host-head">
+    <button type="button" id="hostClose" class="ghost small">← Back to the invite</button>
+    <h1>Host tools</h1>
+    <p class="lead">Only you can see this page. Guests see the invite.</p>
+  </header>
+
+  <section class="stats" id="stats" aria-label="Replies so far"></section>
+
+  <section class="block" aria-labelledby="glTitle">
+    <div class="head-row">
+      <h2 id="glTitle">Guest list</h2>
+      <button type="button" id="copyAll" class="ghost small">Copy all links</button>
+    </div>
+    <p class="lead">Send each person their own link. It greets them by name and records their reply here.</p>
+    <ul id="guestRows" class="guests"></ul>
+    <form id="addGuest" class="add">
+      <input id="addName" maxlength="30" autocomplete="off" placeholder="Add a guest" aria-label="Guest name" required>
+      <label class="mini">Plus-ones <select id="addPlus"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <button>Add guest</button>
+    </form>
+  </section>
+
+  <section class="block" aria-labelledby="annTitle">
+    <h2 id="annTitle">Post an update</h2>
+    <p class="lead">It shows at the top of everyone’s invite, like “Bring a jacket, we’re out on the deck.”</p>
+    <form id="annForm">
+      <textarea id="annInput" maxlength="280" rows="2" aria-label="Update for guests"></textarea>
+      <div class="btns"><button>Post update</button><button type="button" id="annClear" class="ghost">Remove update</button></div>
+    </form>
+  </section>
+
+  <section class="block" aria-labelledby="pdTitle">
+    <h2 id="pdTitle">Party details</h2>
+    <form id="detailsForm" class="stack">
+      <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
+      <label class="field"><span>Start time on 31 December</span><input id="fStart" type="time" required></label>
+      <label class="field"><span>Dress code note</span><textarea id="fDress" maxlength="160" rows="2"></textarea></label>
+      <fieldset class="info-rows">
+        <legend>Other details guests see</legend>
+        <div id="infoRows"></div>
+      </fieldset>
+      <button>Save details</button>
+    </form>
+  </section>
+
+  <section class="block" aria-labelledby="hpTitle">
+    <h2 id="hpTitle">Playlist so far</h2>
+    <ul id="hostSongs" class="list"></ul>
+    <p id="hostSealed" class="lead"></p>
+  </section>
+</div>
+
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="sparks.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
