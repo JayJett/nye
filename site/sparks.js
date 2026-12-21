@@ -121,15 +121,18 @@ const Sparks = (() => {
     const cw = Math.min(box.clientWidth, 720)
     const c = canvas.getContext('2d')
     let size = 150
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic'
     c.font = `${size}px Sacramento`
-    const fit = (cw * 0.86) / Math.max(1, c.measureText(text).width)
-    size = Math.max(56, Math.min(150, Math.floor(size * fit)))
+    const m0 = c.measureText(text)
+    const inkW = Math.max(m0.width, (m0.actualBoundingBoxLeft || 0) + (m0.actualBoundingBoxRight || m0.width))
+    size = Math.max(28, Math.min(150, Math.floor(size * (cw * 0.88) / Math.max(1, inkW))))
     const font = `${size}px Sacramento`
     c.font = font
     const mt = c.measureText(text)
     const asc = mt.actualBoundingBoxAscent || size * 0.8, desc = mt.actualBoundingBoxDescent || size * 0.3
     const pad = Math.round(size * 0.16)
     const ch = Math.ceil(asc + desc + pad * 2), baseY = pad + asc
+    const baseX = cw / 2 + ((mt.actualBoundingBoxLeft || 0) - (mt.actualBoundingBoxRight || 0)) / 2
     canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px'
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr)
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -140,9 +143,9 @@ const Sparks = (() => {
       c.beginPath(); c.rect(0, 0, clipX, ch); c.clip()
       c.font = font; c.textAlign = 'center'; c.textBaseline = 'alphabetic'
       c.shadowColor = 'rgba(255,150,60,0.9)'; c.shadowBlur = size * 0.22
-      c.fillStyle = 'rgba(255,190,110,0.55)'; c.fillText(text, cw / 2, baseY)
+      c.fillStyle = 'rgba(255,190,110,0.55)'; c.fillText(text, baseX, baseY)
       c.shadowColor = 'rgba(255,214,140,1)'; c.shadowBlur = size * 0.07
-      c.fillStyle = '#FFF4DC'; c.fillText(text, cw / 2, baseY)
+      c.fillStyle = '#FFF4DC'; c.fillText(text, baseX, baseY)
       c.restore()
     }
 
@@ -151,7 +154,7 @@ const Sparks = (() => {
     // Map of where the ink is in each column so the spark head can follow the strokes.
     const m = document.createElement('canvas'); m.width = Math.ceil(cw); m.height = Math.ceil(ch)
     const mc = m.getContext('2d'); mc.font = font; mc.textAlign = 'center'; mc.textBaseline = 'alphabetic'
-    mc.fillStyle = '#000'; mc.fillText(text, cw / 2, baseY)
+    mc.fillStyle = '#000'; mc.fillText(text, baseX, baseY)
     const px = mc.getImageData(0, 0, m.width, m.height).data
     const cols = []
     let x0 = m.width, x1 = 0

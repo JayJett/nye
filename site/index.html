@@ -5,63 +5,64 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#120c24">
 <meta name="robots" content="noindex,nofollow">
-<title>You’re invited · New Year’s Eve</title>
-<meta name="description" content="Thursday 31 December, from 7pm in Brooklyn. Open your invite to RSVP.">
+<title>You’re invited to New Year’s Eve</title>
+<meta name="description" content="Thursday 31 December, from 7pm, in Brooklyn.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="New Year’s Eve">
-<meta property="og:title" content="You’re invited: New Year’s Eve ✦ 6 → 7">
-<meta property="og:description" content="Thursday 31 December, from 7pm in Brooklyn. Open your invite to RSVP.">
-<meta property="og:url" content="https://jayjett.github.io/Dunesday/">
-<meta property="og:image" content="https://jayjett.github.io/Dunesday/preview.jpg">
+<meta property="og:title" content="You’re invited to New Year’s Eve">
+<meta property="og:description" content="Thursday 31 December, from 7pm, in Brooklyn.">
+<meta property="og:url" content="__SITE__/">
+<meta property="og:image" content="__SITE__/preview.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A sparkler-lit 6 turning into a 7 for New Year’s Eve">
+<meta property="og:image:alt" content="A glowing 6 turning into a 7">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/sacramento.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 
 <main id="loading" class="screen" aria-label="Opening your invite">
   <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-  <p>Lighting the sparklers…</p>
+  <p>Opening your invite…</p>
 </main>
 
 <main id="missing" class="screen" hidden>
-  <p class="eyebrow">✦ New Year’s Eve ✦</p>
-  <h1 id="missingTitle">This invite is personal</h1>
-  <p id="missingText">Open the link you were sent. It has your name on it.</p>
-  <button id="retry" class="ghost" hidden>Try again</button>
+  <h1 id="missingTitle">This page needs your invite link</h1>
+  <p id="missingText">Open the link you were sent. It has your name in it.</p>
+  <button type="button" id="retry" class="ghost" hidden>Try again</button>
 </main>
 
-<div id="invite" hidden>
-  <aside id="banner" class="banner" hidden>
-    <p class="banner-from">Update from <span id="bannerFrom"></span> · <span id="bannerWhen"></span></p>
-    <p id="bannerText"></p>
-  </aside>
+<div id="intro" class="intro" hidden role="dialog" aria-modal="true" aria-label="Your invitation">
+  <button type="button" id="skip" class="skip">Skip</button>
+  <div class="intro-stage" id="introStage">
+    <canvas id="introName" aria-hidden="true"></canvas>
+    <p id="introLine" aria-live="polite"></p>
+    <div id="introFlip" class="flip" hidden aria-hidden="true"><span class="six">6</span><span class="fuse"><i></i></span><span class="seven">7</span></div>
+  </div>
+</div>
+
+<main id="invite" hidden>
+  <p id="banner" class="banner" hidden><b id="bannerFrom"></b> <span id="bannerText"></span> <span id="bannerWhen" class="ago"></span></p>
 
   <header class="hero" id="hero">
-    <h1 class="sr-only" id="heroTitle"></h1>
-    <p class="eyebrow" aria-hidden="true">You’re invited,</p>
     <div class="name-wrap" aria-hidden="true"><canvas id="nameCanvas"></canvas></div>
-    <p class="to" aria-hidden="true">to New Year’s Eve</p>
-    <div class="flip" role="img" aria-label="Six turning into seven: 2026 into 2027">
-      <span class="six">6</span>
-      <span class="fuse" aria-hidden="true"><i></i></span>
-      <span class="seven">7</span>
+    <h1 class="to" id="heroTitle" tabindex="-1"><span class="sr-only" id="heroName"></span><span id="heroLine">You’re invited to New Year’s Eve</span></h1>
+    <div class="flip" role="img" aria-label="2026 turning into 2027">
+      <span class="six">6</span><span class="fuse" aria-hidden="true"><i></i></span><span class="seven">7</span>
     </div>
     <p class="when" id="whenLine"></p>
     <p class="countdown" id="countdown" role="timer" aria-live="off"></p>
   </header>
 
-  <section class="rsvp panel" id="rsvp" aria-labelledby="rsvpTitle">
-    <h2 id="rsvpTitle">Are you coming?</h2>
-    <div class="choices" role="group" aria-label="Your reply">
+  <section class="rsvp panel" id="rsvp" aria-labelledby="rsvpQ">
+    <p class="q big" id="rsvpQ">Are you coming?</p>
+    <div class="choices" role="group" aria-labelledby="rsvpQ">
       <button type="button" data-status="yes">I’m in</button>
       <button type="button" data-status="maybe">Maybe</button>
       <button type="button" data-status="no">Can’t make it</button>
@@ -69,142 +70,124 @@
     <p id="rsvpNote" class="note" aria-live="polite"></p>
     <div id="plusBox" class="plus" hidden>
       <div class="plus-row">
-        <p class="plus-label">Bringing anyone?<span id="plusMax"></span></p>
-        <div class="stepper">
-          <button type="button" id="plusMinus" aria-label="One fewer guest">−</button>
+        <p class="plus-label" id="plusQ">Bringing anyone? <span id="plusMax"></span></p>
+        <div class="stepper" role="group" aria-labelledby="plusQ">
+          <button type="button" id="plusMinus" aria-label="One fewer person">−</button>
           <output id="plusOut" aria-live="polite">0</output>
-          <button type="button" id="plusPlus" aria-label="One more guest">+</button>
+          <button type="button" id="plusPlus" aria-label="One more person">+</button>
         </div>
       </div>
       <label class="field" id="plusNamesWrap" hidden>
-        <span>Their names (optional)</span>
-        <input id="plusNames" maxlength="80" autocomplete="off" placeholder="e.g. Ella and Jo">
+        <span>Their names</span>
+        <input id="plusNames" maxlength="80" autocomplete="off">
       </label>
     </div>
   </section>
 
-  <section class="block details" aria-labelledby="detailsTitle">
-    <h2 id="detailsTitle">The details</h2>
-    <dl id="detailList">
-      <div><dt>When</dt><dd id="dWhen"></dd></div>
-      <div><dt>Where</dt><dd><span id="dWhere"></span><a id="directions" target="_blank" rel="noopener">Directions ↗</a></dd></div>
-    </dl>
-    <button type="button" id="calendar" class="ghost">Add to my calendar</button>
+  <section class="block details" aria-label="Where and what to bring">
+    <p class="addr"><span id="dWhere"></span> <a id="directions" target="_blank" rel="noopener">Directions</a></p>
+    <ul id="infoList" class="plain"></ul>
+    <button type="button" id="calendar" class="ghost">Add to calendar</button>
   </section>
 
-  <section class="block dress" aria-labelledby="dressTitle">
-    <p class="eyebrow">Dress code</p>
-    <h2 id="dressTitle" class="dress-title"><span class="six">6</span> <span class="seven">7</span></h2>
-    <p id="dressText" class="lead"></p>
-    <p class="q">Which are you repping?</p>
-    <div class="teams" role="group" aria-label="Pick your team">
-      <button type="button" data-team="6" class="team t6"><b>Team 6</b><span>Send ’26 off in style</span></button>
-      <button type="button" data-team="7" class="team t7"><b>Team 7</b><span>Dressed for ’27 already</span></button>
-    </div>
-    <div class="tally" aria-live="polite">
-      <div class="bar" aria-hidden="true"><i id="tallySix"></i><i id="tallySeven"></i></div>
-      <p id="tallyText"></p>
-    </div>
-  </section>
-
-  <section class="block snacks" aria-labelledby="snackTitle">
-    <h2 id="snackTitle">Snack board</h2>
-    <p class="lead">Claim what you’re bringing so we don’t end up with nine bags of chips.</p>
-    <ul id="snackList" class="list"></ul>
-    <form id="snackForm" class="inline">
-      <input id="snackInput" maxlength="60" autocomplete="off" placeholder="I’ll bring…" aria-label="What snack you’re bringing">
-      <button>Claim</button>
+  <section class="block">
+    <form id="snackForm">
+      <label for="snackInput" class="q">What snack are you bringing?</label>
+      <ul id="snackList" class="list"></ul>
+      <div class="inline"><input id="snackInput" maxlength="60" autocomplete="off" placeholder="e.g. Chips and dip"><button>Save</button></div>
     </form>
   </section>
 
-  <section class="block playlist" aria-labelledby="songTitle">
-    <h2 id="songTitle">Playlist requests</h2>
-    <p class="lead">One song you need to hear before midnight.</p>
-    <ul id="songList" class="list"></ul>
-    <form id="songForm" class="inline">
-      <input id="songInput" maxlength="100" autocomplete="off" placeholder="Song – artist" aria-label="Your song request">
-      <button>Request</button>
+  <section class="block">
+    <form id="songForm">
+      <label for="songInput" class="q">What song do you want played?</label>
+      <ul id="songList" class="list"></ul>
+      <div class="inline"><input id="songInput" maxlength="100" autocomplete="off" placeholder="Song – artist"><button>Add</button></div>
     </form>
   </section>
 
-  <section class="block sealed" aria-labelledby="predTitle">
-    <p class="eyebrow" id="sealedEyebrow">Sealed until midnight</p>
-    <h2 id="predTitle">Your 2027 prediction</h2>
-    <p class="lead" id="predLead">Write one. Everyone’s get revealed at 12. No peeking, not even the host.</p>
+  <section class="block">
     <form id="predForm">
-      <textarea id="predInput" maxlength="160" rows="2" placeholder="By this time next year…" aria-label="Your prediction for 2027"></textarea>
-      <div class="pred-foot"><span id="sealedCount"></span><button>Seal it</button></div>
+      <label for="predInput" class="q">What’s your prediction for 2027?</label>
+      <p class="hint" id="predHint">Everyone’s predictions stay hidden until midnight.</p>
+      <textarea id="predInput" maxlength="160" rows="2" aria-describedby="predHint"></textarea>
+      <div class="pred-foot"><span id="sealedCount"></span><button>Save</button></div>
     </form>
-    <ul id="predList" class="reveal" hidden></ul>
+    <div id="predReveal" hidden>
+      <p class="q">Everyone’s predictions for 2027:</p>
+      <ul id="predList" class="reveal"></ul>
+    </div>
   </section>
 
-  <section class="block crowd" aria-labelledby="crowdTitle">
-    <h2 id="crowdTitle">Who’s coming</h2>
+  <section class="block crowd" aria-labelledby="crowdQ">
+    <p class="q" id="crowdQ"></p>
     <ul id="crowdList" class="chips"></ul>
-    <p id="crowdNote" class="lead"></p>
+    <p id="crowdNote" class="hint"></p>
   </section>
 
   <footer class="foot">
-    <p id="hostedBy"></p>
-    <button type="button" id="hostOpen" class="host-btn" hidden>Host tools</button>
+    <p id="signature" class="signature"></p>
+    <div class="foot-links">
+      <button type="button" id="replayIntro" class="text-btn">Play intro again</button>
+      <button type="button" id="hostOpen" class="text-btn" hidden>Host tools</button>
+    </div>
   </footer>
-</div>
+</main>
 
-<div id="hostView" hidden>
+<main id="hostView" hidden>
   <header class="host-head">
-    <button type="button" id="hostClose" class="ghost small">← Back to the invite</button>
-    <h1>Host tools</h1>
-    <p class="lead">Only you can see this page. Guests see the invite.</p>
+    <button type="button" id="hostClose" class="ghost small">← Back to your invite</button>
+    <h1 id="hostTitle" tabindex="-1">Host tools</h1>
+    <p class="hint">Guests can’t see this page.</p>
   </header>
 
-  <section class="stats" id="stats" aria-label="Replies so far"></section>
+  <section class="stats" id="stats" aria-label="Replies"></section>
 
-  <section class="block" aria-labelledby="glTitle">
+  <section class="block" aria-label="Guests">
     <div class="head-row">
-      <h2 id="glTitle">Guest list</h2>
+      <p class="q" id="guestCount"></p>
       <button type="button" id="copyAll" class="ghost small">Copy all links</button>
     </div>
-    <p class="lead">Send each person their own link. It greets them by name and records their reply here.</p>
     <ul id="guestRows" class="guests"></ul>
     <form id="addGuest" class="add">
-      <input id="addName" maxlength="30" autocomplete="off" placeholder="Add a guest" aria-label="Guest name" required>
-      <label class="mini">Plus-ones <select id="addPlus"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
-      <button>Add guest</button>
+      <label class="field grow"><span>Add someone</span><input id="addName" maxlength="30" autocomplete="off" placeholder="Name" required></label>
+      <label class="field"><span>Plus-ones</span><select id="addPlus"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <button>Add</button>
     </form>
   </section>
 
-  <section class="block" aria-labelledby="annTitle">
-    <h2 id="annTitle">Post an update</h2>
-    <p class="lead">It shows at the top of everyone’s invite, like “Bring a jacket, we’re out on the deck.”</p>
+  <section class="block">
     <form id="annForm">
-      <textarea id="annInput" maxlength="280" rows="2" aria-label="Update for guests"></textarea>
-      <div class="btns"><button>Post update</button><button type="button" id="annClear" class="ghost">Remove update</button></div>
+      <label for="annInput" class="q">Message at the top of every invite</label>
+      <textarea id="annInput" maxlength="280" rows="2" placeholder="e.g. Bring a jacket, we’ll be on the deck after 10."></textarea>
+      <div class="btns"><button>Post</button><button type="button" id="annClear" class="ghost">Remove</button></div>
     </form>
   </section>
 
-  <section class="block" aria-labelledby="pdTitle">
-    <h2 id="pdTitle">Party details</h2>
-    <form id="detailsForm" class="stack">
-      <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
-      <label class="field"><span>Start time on 31 December</span><input id="fStart" type="time" required></label>
-      <label class="field"><span>Dress code note</span><textarea id="fDress" maxlength="160" rows="2"></textarea></label>
-      <fieldset class="info-rows">
-        <legend>Other details guests see</legend>
-        <div id="infoRows"></div>
-      </fieldset>
-      <button>Save details</button>
-    </form>
+  <section class="block">
+    <details class="edit-details">
+      <summary class="q">Change the address, start time or notes</summary>
+      <form id="detailsForm" class="stack">
+        <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
+        <label class="field"><span>Start time on 31 December</span><input id="fStart" type="time" required></label>
+        <fieldset class="info-rows">
+          <legend>Notes under the address</legend>
+          <div id="infoRows"></div>
+        </fieldset>
+        <button>Save</button>
+      </form>
+    </details>
   </section>
 
-  <section class="block" aria-labelledby="hpTitle">
-    <h2 id="hpTitle">Playlist so far</h2>
+  <section class="block">
+    <p class="q">Song requests:</p>
     <ul id="hostSongs" class="list"></ul>
-    <p id="hostSealed" class="lead"></p>
+    <p id="hostSealed" class="hint"></p>
   </section>
-</div>
+</main>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="sparks.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="sparks.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
