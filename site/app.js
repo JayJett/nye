@@ -16,6 +16,7 @@
     if (code) history.replaceState(null, '', location.pathname + '?i=' + code + location.hash)
   }
 
+  const mark = k => k + '_' + code + (state && state.me.round ? '_' + state.me.round : '')
   let state = null, offset = 0, wrote = '', view = 'invite', partyMode = '', saving = 0
   let editing = null, removeArmed = null, detailsDirty = false, heroInstant = false
   let scene = null, sceneReady = null, flightReady = null, landed = true
@@ -87,6 +88,8 @@
   }
   let lastData = ''
   function apply(data, quiet) {
+    // sent back to the start while this page is open: begin again, from the open screen
+    if (state && !data.me.is_host === !state.me.is_host && (data.me.round || 0) !== (state.me.round || 0)) { state = data; if (data.me.is_host) history.replaceState(null, '', location.pathname + location.search); location.reload(); return }
     const same = lastData === (lastData = JSON.stringify({ ...data, now: 0 })); state = data; offset = data.now - Date.now()
     if (!(quiet && same && view !== 'host')) render()
   }
@@ -202,7 +205,7 @@
     sceneReady = (async () => {
       if (!canDraw) return null
       try {
-        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=5'; t.onload = ok; t.onerror = no; document.head.append(t) })
+        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=6'; t.onload = ok; t.onerror = no; document.head.append(t) })
         await document.fonts.load('800 88px Bricolage').catch(() => {})
         const j = await Journey.create($('house'), 'flight/', { still: Sparks.reduce })
         $('house').addEventListener('webglcontextlost', e => { e.preventDefault(); j.stop(); scene = null; document.body.classList.remove('scene-live', 'scene-on'); if (touring) closeTour(true) })
@@ -283,9 +286,9 @@
   }
 
   // Phones only allow sound after a tap, so the invite is opened by hand. The flight loads behind it.
-  function openGate(live, flight) {
-    const g = $('gate'), box = $('intro'); if (!Sound.can) { $('gateEar').hidden = $('gateQuiet').hidden = true }
-    Sound.preload(flight); g.hidden = false; box.classList.add('gated'); $('gateOpen').focus({ preventScroll: true }); mood()
+  function openGate(live, files, { top = 'You’ve got an invite', word = 'Open it', hush = 'Open without sound', sounds } = {}) {
+    const g = $('gate'), box = $('intro'); $('gateTop').textContent = top; $('gateWord').textContent = word; $('gateQuiet').textContent = hush; if (!Sound.can) { $('gateEar').hidden = $('gateQuiet').hidden = true }
+    Sound.preload(files, sounds); g.hidden = false; box.classList.add('gated'); $('gateOpen').focus({ preventScroll: true }); mood()
     return new Promise(r => {
       const go = loud => e => { e.stopPropagation(); if (g.hidden) return; if (loud && Sound.can) { Sound.turnOn(); Sound.need('fx').then(() => Sound.fx('open', { g: .9 })) } else if (Sound.on) Sound.turnOff(); else store.set('nyeSound', 'off'); const b = $('gateOpen').getBoundingClientRect(); g.hidden = true; box.classList.remove('gated'); box.focus({ preventScroll: true }); Sparks.burst(b.left + b.width / 2, b.top + b.height / 2, { n: 120, speed: 6.5 }); mood(); r() }
       $('gateOpen').onclick = go(true); $('gateQuiet').onclick = go(false)
@@ -317,17 +320,25 @@
     if (live()) closeIntro()
   }
 
+  function tillLine() {
+    const ph = phase(); if (ph !== 'before') return ph === 'night' ? 'The party’s on' : 'Thanks for coming'
+    const day = t => { const p = parts(t, { year: 'numeric', month: 'numeric', day: 'numeric' }); return Date.UTC(p.year, p.month - 1, p.day) / 864e5 }, n = day(state.event.starts_at) - day(new Date(nowMs()).toISOString())
+    return n < 1 ? 'It’s tonight' : n === 1 ? 'It’s tomorrow' : `${n} days to go`
+  }
   // Coming back: skip space, start above the terraces and drop to the door
   async function playReturn() {
     const token = ++introRun, live = () => token === introRun, box = $('intro'), cap = $('caption')
     $('introLine').style.opacity = 0; $('introName').style.opacity = 0; $('month').hidden = true; cap.className = 'caption'; cap.textContent = ''
-    box.style.opacity = 1; box.classList.remove('clear'); box.hidden = false; document.body.classList.add('intro-open'); box.focus({ preventScroll: true })
+    box.style.opacity = 1; box.classList.remove('clear'); box.hidden = false; document.body.classList.add('intro-open')
+    // a tap first, so the sound is there before anything moves
+    await openGate(live, loadScene(), { top: `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`, word: 'Come in', hush: 'Come in without sound', sounds: ['fx', 'party', 'night'] })
+    if (!live()) return
     const j = await Promise.race([loadScene(), wait(5000).then(() => null)])
     if (!live()) return
     if (!j || j.view.still) return closeIntro()
     landed = false; sceneOn(); document.body.classList.add('flying'); Sparks.setQuiet(true); frameHouse()
     let shown = false
-    const trip = scene.fly((t, rate) => { if (live()) Sound.flight(t, rate, Journey.TL.start, Journey.TL.end); if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`; void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
+    const trip = scene.fly((t, rate) => { if (live()) Sound.flight(t, rate, Journey.TL.start, Journey.TL.end); if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = tillLine(); void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
     box.classList.add('clear'); Sound.fx('glide', { g: .7 }); await trip
     if (live()) { Sound.landed(false); closeIntro() }
   }
@@ -335,7 +346,7 @@
   async function closeIntro() {
     introRun++
     if (advanceNow) advanceNow()
-    store.set('nyeIntro2_' + code, '1')
+    store.set(mark('nyeIntro2'), '1')
     const box = $('intro')
     if (box.hidden) return
     const flew = !landed; landed = true
@@ -794,11 +805,11 @@
     toast(edit ? (key === 'pin' ? 'PIN saved. Sign in with it any time.' : 'Saved') : state.me.is_host ? 'All set' : state.me.status === 'yes' ? 'You’re on the list. Your light’s on outside.' : 'Saved. Update us when you know.')
     if (!edit && state.me.status === 'yes') Sparks.burst(innerWidth / 2, innerHeight * .45, { n: 110, speed: 6 })
     // new guests get shown where to park, once
-    if (!edit && !state.me.is_host && coming() && !store.get('nyePark_' + code)) { store.set('nyePark_' + code, '1'); await wait(2000); if (scene && !scene.view.still && scrollY < 60 && $('steps').hidden && $('intro').hidden) openTour() }
+    if (!edit && !state.me.is_host && coming() && !store.get(mark('nyePark'))) { store.set(mark('nyePark'), '1'); await wait(2000); if (scene && !scene.view.still && scrollY < 60 && $('steps').hidden && $('intro').hidden) openTour() }
   }
   $('stepForm').addEventListener('submit', e => { e.preventDefault(); if (steps[at] !== 'rsvp') go() })
   $('stepBack').onclick = () => { if (editingStep) return closeSteps(); if (at) { at--; drawStep() } }
-  $('stepLater').onclick = () => { if (steps[at] === 'pin') return finish('pin'); store.set('nyeLater_' + code, '1'); closeSteps() }
+  $('stepLater').onclick = () => { if (steps[at] === 'pin') return finish('pin'); store.set(mark('nyeLater'), '1'); closeSteps() }
   $('foodAdd').onclick = () => openSteps(['food'], true)
   $('songAdd').onclick = () => openSteps(['song'], true)
   $('dietChange').onclick = () => openSteps(['diet'], true)
@@ -818,7 +829,7 @@
   })
   // Keep the sheet above the on-screen keyboard
   if (window.visualViewport) { const fit = () => { if ($('steps').hidden) return; const v = visualViewport, kb = Math.max(0, innerHeight - v.height - v.offsetTop); $('stepForm').style.bottom = kb + 'px'; $('stepForm').style.maxHeight = kb > 80 ? v.height - 8 + 'px' : '' }; visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit) }
-  const askWhatsMissing = () => { const need = stillNeeded(); if (need.length && view === 'invite' && !(state.me.is_host && store.get('nyeLater_' + code))) return openSteps(need) }
+  const askWhatsMissing = () => { const need = stillNeeded(); if (need.length && view === 'invite' && !(state.me.is_host && store.get(mark('nyeLater')))) return openSteps(need) }
 
   function fillList(ul, rows, onRemove) {
     ul.replaceChildren()
@@ -915,7 +926,11 @@
     cp.onclick = async () => toast(await copy(link(x.code)) ? (mine ? 'Your host link is copied' : `${first(x.name)}’s link is copied`) : 'Couldn’t copy. Try again.')
     const ed = el('button', '', editing === x.id ? 'Close' : 'Edit'); ed.type = 'button'
     ed.onclick = () => { editing = editing === x.id ? null : x.id; renderRows() }
-    act.append(cp, ed); li.append(act)
+    act.append(cp, ed)
+    // the whole thing from the top: intro, questions and PIN. Their link stays the same.
+    const again = twice(mine ? 'Restart mine' : 'Restart', mine ? 'Tap again to clear yours and start over' : `Tap again to clear ${first(x.name)}’s answers`, async b => { if (await save('host_update', { id: x.id, restart: 'true' }, b)) { editing = null; if (!mine) { renderHost(); toast(`${first(x.name)} gets the intro and all the questions again next time`) } } }); again.className = 'again'
+    if (mine || x.opened_at || x.snack || x.song || x.diet != null || (!x.is_host && x.status !== 'pending')) act.append(again)   // nothing to restart until they've been in
+    li.append(act)
     if (editing === x.id) li.append(editPanel(x))
     return li
   }
@@ -947,7 +962,6 @@
     sv.onclick = async () => done(await save('host_update', { id: x.id, name: nm.value, status: reply.value, plus_count: String(Math.min(99, Math.max(0, parseInt(plus.value, 10) || 0))), plus_names: names.value, snack: dots(food.value), ...(diet.value.trim() || x.diet != null ? { diet: dots(diet.value) } : {}), song: music.value.split(';').map(t => t.trim()).filter(Boolean).join(' • '), note: note.value, is_host: cb.checked ? 'true' : 'false' }, sv), `Saved ${first(nm.value) || 'guest'}`)
     const more = el('div', 'row full')
     more.append(sv)
-    if (!x.is_host) more.append(twice('Ask them again', 'Tap again to clear their answers', async b => done(await save('host_update', { id: x.id, ask_again: 'true' }, b), `${who} will be asked again next time they open it`)))
     if (!mine) more.append(twice('New link', 'Tap again. Their old link stops working', async b => done(await save('host_update', { id: x.id, new_link: 'true' }, b), `New link made. Send it to ${who}.`)))
     if (x.has_pin) more.append(twice('Clear PIN', 'Tap again to clear it', async b => done(await save('host_update', { id: x.id, clear_pin: 'true' }, b), `${who}’s PIN is cleared`)))
     if (!mine) more.append(twice('Remove', `Tap again to remove ${who}`, async b => done(await save('host_remove', { id: x.id }, b), `Removed ${x.name}`)))
@@ -1068,12 +1082,12 @@
     try {
       const data = await call('read')
       if (!data || data.problem) { showMissing('notfound'); return }
-      const firstVisit = !store.get('nyeIntro2_' + code)
       if (data.me.is_host && location.hash === '#host') view = 'host'
-      heroInstant = firstVisit && view === 'invite'
+      heroInstant = view === 'invite'
       apply(data)
+      const firstVisit = !store.get(mark('nyeIntro2'))
       tick()
-      if (heroInstant && phase() !== 'after') playIntro(); else if (view === 'invite' && canDraw && !Sparks.reduce) playReturn(); else { loadScene().then(runScene); askWhatsMissing() }
+      if (view !== 'invite') loadScene().then(runScene); else if (firstVisit && phase() !== 'after') playIntro(); else playReturn()
     } catch (e) { showMissing('offline') }
   }
 

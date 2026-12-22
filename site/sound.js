@@ -21,7 +21,7 @@ const Sound = (() => {
   }
   // The pictures for the flight come first; the music waits its turn, and joins in partway if it has to
   let calm = Promise.resolve()
-  function preload(after) { calm = after.catch(() => {}); calm.then(() => { if (AC && store.get() !== 'off' && !(navigator.connection && navigator.connection.saveData)) { fetchFile('fx'); fetchFile('voyage'); fetchFile('drift') } }) }
+  function preload(after, names = ['fx', 'voyage', 'drift']) { calm = after.catch(() => {}); calm.then(() => { if (AC && store.get() !== 'off' && !(navigator.connection && navigator.connection.saveData)) names.forEach(n => { if (!buf[n]) fetchFile(n) }) }) }
 
   // ——— the desk ———
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g }
@@ -86,7 +86,7 @@ const Sound = (() => {
   let voy = null; const PARTY = 12
   function flight(t, rate, start, end) {
     if (!ready()) return
-    if (place !== 'flight') { place = 'flight'; drop('drift', 2.2); drop('party', .4); need('voyage'); need('party'); need('night') }
+    if (place !== 'flight') { place = 'flight'; drop('drift', 2.2); drop('party', .4); if (t < 11) need('voyage'); need('party'); need('night') }
     const now = ctx.currentTime, lag = Math.min(.25, ctx.outputLatency || ctx.baseLatency || 0), want = t - start + lag
     if (buf.voyage && want >= 0 && want < buf.voyage.duration - .5 && t < end) {
       if (voy) { voy.pos += (now - voy.now) * voy.rate; voy.now = now; const err = want - voy.pos; if (Math.abs(err) > .35) { const o = voy; voy = null; to(o.g.gain, 0, .12); o.s.stop(now + .3) } else { voy.rate = rate * (1 + clamp(err * .9, -.07, .07)); voy.s.playbackRate.setValueAtTime(voy.rate, now); to(voy.g.gain, rate > 1.3 ? .5 : .95, .3) } }

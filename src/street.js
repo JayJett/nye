@@ -2,6 +2,7 @@ import { Vector2, InstancedMesh, Object3D, ShapeGeometry, Scene, PerspectiveCame
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { rng, NOISE, clamp, lerp, span, ease, breathe } from './util.js'
 import { stars, skyDome, fireworks } from './sky.js'
+import { makeCar } from './car.js'
 import { AT, BLOCKS, LOT, LANE, LANE_W, ROAD, PATH, BAYS, KERBS, KERB_CARS, LOT_CARS, LAMPS, ROAD_LAMPS, WALK, inside, near, beyondRoad } from './plan.js'
 
 const UW = 5.3, STOREY = 2.55, RIDGE = 6.6
@@ -240,6 +241,7 @@ export async function makeStreet() {
   leafy.anisotropy = 1; const leafMat = new ShaderMaterial({ uniforms: lightU,
     vertexShader: `uniform vec3 hS,hG,mC,mD;uniform vec2 fog;varying vec3 k;varying vec2 u;varying float f;void main(){vec4 w=instanceMatrix*vec4(position,1.);vec3 n=normalize(mat3(instanceMatrix)*normal);k=1.2*instanceColor*(mix(hG,hS,.5*n.y+.5)+mC*max(dot(n,mD),0.));u=uv*vec2(4.,3.);vec4 m=viewMatrix*w;f=smoothstep(fog.x,fog.y,-m.z);gl_Position=projectionMatrix*m;}`,
     fragmentShader: `uniform sampler2D map;varying vec3 k;varying vec2 u;varying float f;void main(){gl_FragColor=vec4(mix(k*texture2D(map,u).r,vec3(.102,.071,.212),f),1.);}` }), blob = det => { const tg = new IcosahedronGeometry(1, det), tp = tg.attributes.position, nn = tg.attributes.normal, seen = {}, q = new Vector3(); for (let i = 0; i < tp.count; i++) { const k = [tp.getX(i), tp.getY(i), tp.getZ(i)].map(v => v.toFixed(3)).join(), f = seen[k] || (seen[k] = (det ? .78 : .92) + R() * .42); tp.setXYZ(i, tp.getX(i) * f, tp.getY(i) * f, tp.getZ(i) * f); q.set(tp.getX(i), tp.getY(i) + .15, tp.getZ(i)).normalize(); nn.setXYZ(i, q.x, q.y, q.z); tg.attributes.uv.setXY(i, tp.getX(i) * .32 + tp.getZ(i) * .2, tp.getY(i) * .36 - tp.getZ(i) * .22) } return mergeVertices(tg, 1e-3) }
+  const behind = []   // trees our roof hides once the camera is down at the door
   { const cells = {}, q3 = new Vector3(), o = new Object3D(), c = new Color(), full = blob(1), plain = blob(0), crown = (() => { const L = []; for (let i = 0; i < 6; i++) { const g = blob(0), a = i * 2.51, k = i ? .6 : 0, r = i ? .5 + R() * .16 : .76; g.scale(r, r * .9, r); g.translate(Math.cos(a) * k * (i % 2 ? 1 : .8), i ? (R() - .45) * .5 : .22, Math.sin(a) * k); const p = g.attributes.position, u = g.attributes.uv, m = g.attributes.normal; for (let j = 0; j < p.count; j++) { u.setXY(j, p.getX(j) * .2 + p.getY(j) * .24, p.getZ(j) * .27 - p.getY(j) * .2); q3.set(p.getX(j) * .5 + m.getX(j) * .5, p.getY(j) * .5 + m.getY(j) * .5 + .12, p.getZ(j) * .5 + m.getZ(j) * .5).normalize(); m.setXYZ(j, q3.x, q3.y, q3.z) } L.push(g) } return mergeVertices(mergeGeometries(L), 1e-3) })(); let n = 0
     for (let tries = 0; n < 3500 && tries < 40000; tries++) {
       if (!(tries % 60)) await breathe()
@@ -249,9 +251,9 @@ export async function makeStreet() {
       if ((Math.abs(x) < 14.5 + s && z > -11.5 - s && z < 17) || inside(x, z, LOT) || BLOCKS.some(b => inside(x, z, b.p)) || near(x, z, LANE, 5.6 + s) || near(x, z, ROAD, 6.4 + s) || near(x, z, PATH, 1.2 + s)) continue
       if (BLOCKS.some(b => Math.hypot(b.p[0][0] - x, b.p[0][1] - z) < 40 && near(x, z, [...b.p, b.p[0]], s * 1.25 + .4)) || (z > 8 && Math.abs(x - 2) < 9 && z < 44)) continue
       o.position.set(x, Math.max(rise(x, z), 0) + s * .45, z); o.scale.set(s * (.9 + R() * .3), s * (.85 + R() * .5), s * (.9 + R() * .3)); o.rotation.set(R(), R() * 6, R()); o.updateMatrix()
-      const fine = close ? (z > -25 ? full : plain) : z > 8 && (near(x, z, LANE, 17) || near(x, z, ROAD, 18)) ? crown : plain, key = `${Math.floor(x / 40)},${Math.floor(z / 40)},${fine.id}`; (cells[key] = cells[key] || { fine, m: [], c: [] }).m.push(o.matrix.clone()); cells[key].c.push(c.setHSL(.27 + R() * .11, .30 + R() * .2, .34 + R() * .24).clone()); n++
+      const fine = close ? (z > -25 ? full : plain) : z > 8 && (near(x, z, LANE, 17) || near(x, z, ROAD, 18)) ? crown : plain, key = `${Math.floor(x / 40)},${Math.floor(z / 40)},${fine.id},${z < -12 && z > -26 && Math.abs(x) < 12 ? 'behind' : ''}`; (cells[key] = cells[key] || { fine, m: [], c: [] }).m.push(o.matrix.clone()); cells[key].c.push(c.setHSL(.27 + R() * .11, .30 + R() * .2, .34 + R() * .24).clone()); n++
     }
-    for (const k in cells) { const q = cells[k], im = new InstancedMesh(q.fine, leafMat, q.m.length); q.m.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, q.c[i]) }); im.computeBoundingSphere(); scene.add(im) } }
+    for (const k in cells) { const q = cells[k], im = new InstancedMesh(q.fine, leafMat, q.m.length); q.m.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, q.c[i]) }); im.computeBoundingSphere(); scene.add(im); if (k.endsWith('behind')) behind.push(im) } }
   // the big old pine on the skyline
   { const P0 = [10.5, rise(10.5, -44) - 1, -44], put = (dx, dy, r, sq) => { const g = new IcosahedronGeometry(r, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + .22 * Math.sin(p.getX(i) * 7.3 + p.getY(i) * 5.1 + dx); p.setXYZ(i, p.getX(i) * k, p.getY(i) * sq * k, p.getZ(i) * k) } const nn = g.attributes.normal, q = new Vector3(); for (let i = 0; i < p.count; i++) { q.set(p.getX(i), p.getY(i) * 1.6, p.getZ(i)).normalize(); nn.setXYZ(i, q.x, q.y, q.z) } g.translate(P0[0] + dx, P0[1] + dy, P0[2]); add('pine', g) }
     M.pine = new MeshLambertMaterial({ color: '#5f7d6c', map: leafy })
@@ -285,6 +287,8 @@ export async function makeStreet() {
   const LX = 9.2, LZ = 8.2
   { const p = new CylinderGeometry(.05, .08, 6, 8); p.translate(LX, 3, LZ - 1.2); add('trim', p); const a = new BoxGeometry(.08, .08, 1.3); a.translate(LX, 6, LZ - .6); add('trim', a) }
   const lampHead = new Mesh(new SphereGeometry(.13, 12, 8), new MeshBasicMaterial({ color: '#ffe2b8', fog: false })); lampHead.position.set(LX, 5.9, LZ); scene.add(lampHead)
+  // ours, pulled up along the fence, clear of the gate
+  { const c = makeCar(); c.position.set(-.60, -.012, 7.12); c.rotation.y = Math.PI + .12; scene.add(c) }
   // cars: a lofted body, dark glass, wheels and lights
   const parked = (cx, cz, a, k) => {
     const M4 = new Matrix4().makeRotationY(a).setPosition(cx, 0, cz), put = (key, g) => { g.applyMatrix4(M4); add(key, g) }, side = (pts, w, key) => { const s = new Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); const g = new ExtrudeGeometry(s, { depth: w - .16, bevelEnabled: true, bevelThickness: .08, bevelSize: .06, bevelSegments: 1 }); g.translate(0, 0, -(w - .16) / 2); put(key, g) }
@@ -394,11 +398,13 @@ export async function makeStreet() {
     roof += (o.roof - roof) * k; base += (o.ground - base) * k
     // stand back far enough that our whole house fits between the words and the address
     cam.fov = lerp(45, 42, tall); const half = Math.tan(cam.fov * Math.PI / 360), camY = lerp(2.4, 2.0, tall)
-    const dist = clamp((RIDGE + .55) / Math.max(.2, base - roof) / (2 * half), 15, 38)
+    // the lowest thing in the picture is the near side of the car, not the foot of the house
+    const FRONT = 8.2, room = Math.max(.2, base - roof) * 2 * half; let lo = 15, hi = 40
+    for (let i = 0; i < 14; i++) { const d = (lo + hi) / 2; if ((RIDGE + .55 - camY) / d + camY / (d - FRONT) > room) lo = d; else hi = d } const dist = hi
     end.set(lerp(2.3, 1.7, tall) + Math.sin(t * .16) * .35 * hold, lerp(2.4, 2.0, tall) + Math.sin(t * .11) * .12 * hold, dist)
     cam.position.set(lerp(from.x, end.x, e), lerp(from.y, end.y, 1 - Math.pow(1 - q, 2.15)), lerp(from.z, end.z, e))
     const f = camY + dist * Math.tan(Math.atan((RIDGE + .35 - camY) / dist) - Math.atan((1 - 2 * roof) * half))
-    tgt.set(lerp(13, lerp(.1, -.35, tall), ease(clamp(q * 1.5))), lerp(0, f, e) + (o.scroll || 0) * 1.5, lerp(14, 0, ease(clamp(q * 1.4))))
+    tgt.set(lerp(13, lerp(.1, -.72, tall), ease(clamp(q * 1.5))), lerp(0, f, e) + (o.scroll || 0) * 1.5, lerp(14, 0, ease(clamp(q * 1.4))))
     fadeU.value = o.still ? 1 : ease(span(q, .30, .62)); mark.material.uniforms.uA.value = o.still ? 0 : span(q0, .04, .16) * (1 - span(q, .30, .55))
     const T = o.tour, b = T ? T.b : 0
     if (b > 0) {
@@ -406,6 +412,7 @@ export async function makeStreet() {
       tP.set(T.x - Math.sin(T.a) * h, T.d * Math.sin(p), T.z + Math.cos(T.a) * h); tG.set(T.x, 0, T.z)
       cam.position.lerp(tP, b); tgt.lerp(tG, b); fadeU.value = lerp(fadeU.value, (1 - span(T.d, 46, 74)) * (1 - span(T.z, 14, 34)), b)
     }
+    for (const m of behind) m.visible = b > 0 || !(o.still || hold > .5)
     uUp.value = b; glowU.uA.value = b * (T ? T.glow : 0); walk.m.visible = b > 0; if (b > 0) mark.material.uniforms.uA.value = .75 * b * span(T.d, 45, 90)
     hemi.intensity = 1.15 + b * 1.5; moon.intensity = .62 + b * 1.0; scene.fog.near = 60 + b * 160; scene.fog.far = 330 + b * 260; lightU.fog.value.set(scene.fog.near, scene.fog.far); setCol(lightU.hS, hemi.color, hemi.intensity); setCol(lightU.hG, hemi.groundColor, hemi.intensity); setCol(lightU.mC, moon.color, moon.intensity); st.visible = dome.visible = b < .97; bulb.visible = sa.visible = sb.visible = b < 1 || T.d < 60
     cam.near = lerp(.1, 3, b); cam.up.set(0, 1, 0); cam.lookAt(tgt); cam.updateProjectionMatrix()
