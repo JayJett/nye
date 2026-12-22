@@ -1,9 +1,10 @@
-import { WebGLRenderer, ColorManagement, LinearSRGBColorSpace, TextureLoader, WebGLRenderTarget, Scene, OrthographicCamera, Mesh, PlaneGeometry, ShaderMaterial, LinearFilter, LinearMipmapLinearFilter, Vector2, CustomBlending, ZeroFactor, SrcAlphaFactor, AddEquation } from 'three'
+import { WebGLRenderer, ColorManagement, LinearSRGBColorSpace, TextureLoader, WebGLRenderTarget, Scene, OrthographicCamera, Mesh, PlaneGeometry, ShaderMaterial, LinearFilter, LinearMipmapLinearFilter, LinearMipmapNearestFilter, Vector2, CustomBlending, ZeroFactor, SrcAlphaFactor, AddEquation } from 'three'
 import { NOISE, span, ease, clamp, lerp, breathe } from './util.js'
 import { makeSpace, lapAt } from './space.js'
 import { makeGalaxy } from './galaxy.js'
 import { makeCity } from './city.js'
 import { makeStreet } from './street.js'
+import { makeQuality, noChip } from './quality.js'
 import { STOPS, SPOTS, EDGE } from './plan.js'
 
 // Seconds, with zero where the Earth's year begins. In from outside the Milky Way, past the outer planets, one lap of the sun, dive to New Zealand, over Wellington, down to the house.
@@ -11,31 +12,37 @@ export const TL = { start: -8.4, galaxy: [-8.4, -3], zoom: -5.5, cutG: [-3.8, -3
 
 async function create(canvas, base = '', { still = false } = {}) {
   ColorManagement.enabled = false
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
+  // no graphics chip: smoothing edges costs more there than drawing extra pixels, so spend it on pixels
+  const soft = noChip(), renderer = new WebGLRenderer({ canvas, antialias: !soft, alpha: true, powerPreference: 'high-performance' })
   renderer.outputColorSpace = LinearSRGBColorSpace; renderer.setClearColor('#0a0614', 1)
   renderer.info.autoReset = true
-  const best = Math.min(window.devicePixelRatio || 1, 2)
-  let dpr = best, W = 1, H = 1, street = await makeStreet(), galaxy = null, space = null, city = null, weak = false
+  const sharp = makeQuality({ device: window.devicePixelRatio || 1, soft })
+  let dpr = sharp.dpr, W = 1, H = 1, street = await makeStreet(), galaxy = null, space = null, city = null
   street.bake(renderer)
   const buf = new Vector2()
   function resize() {
     const r = canvas.getBoundingClientRect(); const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height))
     if (w === W && h === H && renderer.getPixelRatio() === dpr) return
+    if (w !== W || h !== H) sharp.hush(performance.now() + 700)
     W = w; H = h; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false)
     if (rtA) fitTargets()
   }
-  // the two changeovers are blurred on purpose, so both sides are drawn small
+  // the two changeovers are blurred on purpose, so both sides can be drawn a little smaller
   let rtA = null, rtB = null
-  const fitTargets = () => { renderer.getDrawingBufferSize(buf); const k = Math.min(1, Math.max(.5, .9 / dpr)); for (const t of [rtA, rtB]) t.setSize(Math.ceil(buf.x * k), Math.ceil(buf.y * k)) }
+  const fitTargets = () => { renderer.getDrawingBufferSize(buf); const k = Math.min(1, (soft ? Math.max(.5 * dpr, .9) : 1.6) / dpr), w = Math.ceil(buf.x * k), h = Math.ceil(buf.y * k); for (const t of [rtA, rtB]) t.setSize(w, h); pm.uniforms.uR.value.set(w, h) }
   const post = new Scene(), pc = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const pm = new ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { A: { value: null }, B: { value: null }, q: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uAsp: { value: 1 } },
+    uniforms: { A: { value: null }, B: { value: null }, q: { value: 0 }, uT: { value: 0 }, uCloud: { value: 1 }, uAsp: { value: 1 }, uR: { value: new Vector2(1, 1) } },
     vertexShader: `varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-    fragmentShader: `${NOISE}varying vec2 u;uniform sampler2D A,B;uniform float q,uT,uCloud,uAsp;void main(){vec2 c=u-.5;float j=h2(gl_FragCoord.xy+uT);
+    fragmentShader: `${NOISE}
+#define N ${soft ? 4 : 9}
+varying vec2 u;uniform sampler2D A,B;uniform float q,uT,uCloud,uAsp;uniform vec2 uR;void main(){vec2 c=u-.5;
       float bl=sin(3.14159*q)*.30;float zA=1.+q*q*2.2,zB=1.-.0*q;zB=mix(.55,1.,smoothstep(0.,1.,q));vec3 a=vec3(0.),b=vec3(0.);
-      for(int i=0;i<5;i++){float s=(float(i)+j)/5.;a+=texture2D(A,.5+c/(zA*(1.+bl*s))).rgb;b+=texture2D(B,.5+c/(1./zB)*(1.-bl*s*.6)).rgb;}
-      a/=5.;b/=5.;float m=smoothstep(.30,.72,q+(length(c)-.35)*-.25);vec3 col=mix(a,b,m);
+      // each step along the blur reads a copy already softened by the length of the step, so there is no speckle and no ghosting
+      float far=length(c*uR)*bl/float(N),la=log2(max(1.,far/zA)),lb=log2(max(1.,far*zB*.6));
+      for(int i=0;i<N;i++){float s=(float(i)+.5)/float(N);a+=textureLod(A,.5+c/(zA*(1.+bl*s)),la).rgb;b+=textureLod(B,.5+c*zB*(1.-bl*s*.6),lb).rgb;}
+      a/=float(N);b/=float(N);float m=smoothstep(.30,.72,q+(length(c)-.35)*-.25);vec3 col=mix(a,b,m);
       if(uCloud>0.){vec2 p=c*vec2(uAsp,1.);float z=exp(-fract(q)*1.5);float d=fbm2(p*5.*z+3.+q*2.)*.62+fbm2(p*13.*z-q*3.)*.38;float k=smoothstep(.25,.75,d+sin(3.14159*q)*.62-.36)*smoothstep(0.,.22,q)*smoothstep(1.,.74,q);
         col=mix(col,mix(vec3(.17,.13,.32),vec3(.52,.47,.74),d*1.25-.1),k*.94*uCloud);}
       gl_FragColor=vec4(col,1.);}`
@@ -46,7 +53,7 @@ async function create(canvas, base = '', { still = false } = {}) {
     vertexShader: `varying float y;void main(){y=uv.y;gl_Position=vec4(position.x,mix(-1.,-.68,uv.y),0.,1.);}`, uniforms: { k: { value: 1 } }, fragmentShader: `varying float y;uniform float k;void main(){gl_FragColor=vec4(0.,0.,0.,mix(1.,y,k));}` }), mq = new Mesh(new PlaneGeometry(2, 2), mm); mq.frustumCulled = false; melt.add(mq)
 
   const view = { still, melt: false, scroll: 0, roof: 0.40, ground: 0.84, party: false }
-  let T = still ? TL.end + 1.2 : TL.end, rate = 1, flying = false, run = false, last = 0, done = null, onFrame = null, minGap = 0, slow = 0, late = 0, seen = 0, raf = 0
+  let T = still ? TL.end + 1.2 : TL.end, rate = 1, flying = false, run = false, last = 0, done = null, onFrame = null, minGap = 0, raf = 0
   const size = () => Math.max(H, 480)
 
   // ——— parking tour ———
@@ -66,7 +73,7 @@ async function create(canvas, base = '', { still = false } = {}) {
       tour.x += tour.vx * dt; tour.z += tour.vz * dt; const k = Math.pow(.035, dt); tour.vx *= k; tour.vz *= k; keep()
       if (Math.hypot(tour.vx, tour.vz) < .15) tour.vx = tour.vz = 0
     }
-    if (tour.b <= 0 && !tour.bTo) { view.tour = null; minGap = 24; if (tour.closed) { const f = tour.closed; tour.closed = null; f() } }
+    if (tour.b <= 0 && !tour.bTo) { view.tour = null; minGap = 24; sharp.enter('front'); tune(); if (tour.closed) { const f = tour.closed; tour.closed = null; f() } }
   }
   function draw(t) {
     resize(); const asp = W / H, S = size()
@@ -77,7 +84,7 @@ async function create(canvas, base = '', { still = false } = {}) {
     if (t > TL.cutB[0]) street.update(t, TL, asp, dpr, S, view)
     if (inG || inA || inB) {
       const a = inG ? galaxy : inA ? space : city, b = inG ? space : inA ? city : street, c = inG ? TL.cutG : inA ? TL.cutA : TL.cutB, q = span(t, c[0], c[1])
-      if (!rtA) { const o = { minFilter: LinearFilter, magFilter: LinearFilter, samples: 0 }; rtA = new WebGLRenderTarget(4, 4, o); rtB = new WebGLRenderTarget(4, 4, o); fitTargets(); pm.uniforms.A.value = rtA.texture; pm.uniforms.B.value = rtB.texture }
+      if (!rtA) { const o = { minFilter: soft ? LinearMipmapNearestFilter : LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, samples: soft ? 0 : 4 }; rtA = new WebGLRenderTarget(4, 4, o); rtB = new WebGLRenderTarget(4, 4, o); fitTargets(); pm.uniforms.A.value = rtA.texture; pm.uniforms.B.value = rtB.texture }
       // skip whichever side is still fully hidden
       if (q < .82) { renderer.setRenderTarget(rtA); renderer.render(a.scene, a.cam) }
       if (q > .20) { renderer.setRenderTarget(rtB); renderer.render(b.scene, b.cam) }
@@ -89,23 +96,15 @@ async function create(canvas, base = '', { still = false } = {}) {
     if (still) meltK = view.melt && !view.tour ? 1 : 0
     if (meltK > .01) { mm.uniforms.k.value = meltK; renderer.autoClear = false; renderer.render(melt, pc); renderer.autoClear = true }
   }
-  // Keep every phone above 24 frames a second: when frames run long, draw fewer pixels, then fewer extras.
-  // 37ms is the line, so a phone in battery saver (30 frames a second) isn't punished for it.
-  function pace(gap) {
-    if (gap > 400) return
-    if (seen++ < 4) return
-    slow = slow * .82 + gap * .18; late = late * .95 + (gap > 42 ? .05 : 0)
-    if ((slow > 37 || late > .14) && seen > 9) {
-      if (dpr > .62) dpr = Math.max(.6, dpr * (slow > 60 ? .62 : .8)); else if (!weak) { weak = true; street.lite() } else if (dpr > .42) dpr = .42
-      seen = 0; slow = 20; late = 0
-    }
-  }
+  function tune() { dpr = sharp.dpr; street.lite(sharp.lite) }
+  const typing = () => { const e = document.activeElement; return !!e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) }
+  function pace(gap, now) { if (typing()) sharp.hush(now + 900); else if (sharp.frame(gap, now)) tune() }
   function loop(now) {
     if (!run) return
     raf = requestAnimationFrame(loop)
     const gap = now - last; if (gap < minGap) return
     last = now; const dt = Math.min(gap, 66) / 1000
-    pace(gap)
+    pace(gap, now)
     if (view.tour) tourStep(dt)
     meltK += ((view.melt && !flying && !tour.bTo ? 1 : 0) - meltK) * Math.min(1, dt * 5)
     T += dt * (flying ? rate : 1); if (flying) rate += (1 - rate) * Math.min(1, dt * 1.1)
@@ -114,7 +113,7 @@ async function create(canvas, base = '', { still = false } = {}) {
     if (api.onBoom && !flying && !view.tour && T > TL.end) for (const f of view.party ? street.far.concat(street.big) : street.far) if (T >= f.t && Math.floor((T - f.t) / f.every) > Math.floor((T1 - f.t) / f.every)) api.onBoom(f.at[0] / 24, view.party)
     if (flying && T >= TL.end) { flying = false; onFrame = null; if (done) { const d = done; done = null; d() } drop() }
   }
-  function drop() { minGap = 24; if (!weak && dpr < best) { dpr = best; clock([TL.end + 1], 20); seen = 0; slow = 20; late = 0 } if (rtA) { rtA.dispose(); rtB.dispose(); rtA = rtB = null } }
+  function drop() { minGap = 24; sharp.enter('front'); if (soft) clock([TL.end + 1], 29); tune(); if (rtA) { rtA.dispose(); rtB.dispose(); rtA = rtB = null } }
   const px = new Uint8Array(4), gl = renderer.getContext()
   async function warm(times) {
     const keep = T, was = view.tour, small = new WebGLRenderTarget(48, 96); view.tour = null
@@ -125,21 +124,18 @@ async function create(canvas, base = '', { still = false } = {}) {
     }
     small.dispose(); view.tour = was; if (!flying && !run) T = keep
   }
-  const cost = t => { draw(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const a = performance.now(); draw(t + .02); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - a }
+  // Time one frame at one pixel per point. The best of a few tries, because a chip that has just woken up is slow at first.
+  const cost = (t, tries = soft ? 1 : 3) => { let c = 1e9; draw(t); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 1; i <= tries; i++) { const a = performance.now(); draw(t + .02 * i); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); c = Math.min(c, performance.now() - a) } return c }
+  const fits = (ms, ok = soft ? 23 : 30) => Math.sqrt(ok / Math.max(ms, 1))
   // the same measurement for the long flight, taken while it loads rather than as it starts
   let known = null
   async function clockAhead(times) {
-    const was = dpr; let worst = 0; for (const t of times) { if (flying || run) { dpr = was; return } dpr = 1; resize(); worst = Math.max(worst, cost(t)); dpr = was; await new Promise(r => setTimeout(r)) }
-    known = { W, H, dpr: clamp(Math.sqrt(20 / Math.max(worst, 1)), .5, best) }
+    let worst = 0; for (const t of times) { if (flying || run) { dpr = sharp.dpr; return } dpr = 1; resize(); worst = Math.max(worst, cost(t)); dpr = sharp.dpr; await new Promise(r => setTimeout(r)) }
+    known = { W, H, d: fits(worst) }
   }
-  function clock(times, aim = 20) {
-    const was = dpr; dpr = 1; resize(); let worst = 0
-    for (const t of times) worst = Math.max(worst, cost(t))
-    // aim for 24ms a frame, leaving room under the 41ms that 24 a second allows
-    dpr = clamp(Math.sqrt(aim / Math.max(worst, 1)), .5, was); return worst
-  }
+  function clock(times, room) { dpr = 1; resize(); let worst = 0; for (const t of times) worst = Math.max(worst, cost(t)); sharp.hint(fits(worst, room)); dpr = sharp.dpr; return worst }
   const api = {
-    get pace() { return { dpr, weak, slow } }, clock,
+    get pace() { return { dpr, lite: sharp.lite, soft, steps: sharp.steps, mode: sharp.mode } }, clock,
     TL, view, canvas, onBoom: null,
     async loadFlight() {
       if (space) return
@@ -154,10 +150,10 @@ async function create(canvas, base = '', { still = false } = {}) {
       if (!flying) { await warm([-8, -4.2, -2.2, -1, 1, 4, 6.6, 9, 10.6, 11.9, 12.6, 14, 15.6, TL.end + 1]); await clockAhead([-6, -3.4, 6.6, 8.3, 13]) }
     },
     // short: just the terraces from above and the drop to our door, which needs none of the Earth files
-    fly(cb, short) { onFrame = cb; if (!short && known && known.W === W && known.H === H) { dpr = Math.min(dpr, known.dpr); resize() } else clock(short ? [15] : [-6, -3.4, 6.6, 8.3, 13]); T = short ? TL.cutB[1] + .05 : TL.start; rate = 1; flying = true; minGap = 0; api.start(); return new Promise(r => { done = r }) },
+    fly(cb, short) { onFrame = cb; sharp.enter('flight'); if (!short && known && known.W === W && known.H === H) sharp.hint(known.d); else if (soft) clock(short ? [15] : [-6, -3.4, 6.6, 8.3, 13]); tune(); resize(); T = short ? TL.cutB[1] + .05 : TL.start; rate = 1; flying = true; minGap = 0; api.start(); return new Promise(r => { done = r }) },
     hurry() { if (flying) rate = 4.5 },
     land() { if (T < TL.end) T = TL.end; flying = false; onFrame = null; if (done) { const d = done; done = null; d() } drop() },
-    start() { if (view.still) { draw(T); return } if (run) return; run = true; last = performance.now(); seen = 0; slow = 20; raf = requestAnimationFrame(loop) },
+    start() { if (view.still) { draw(T); return } if (run) return; run = true; last = performance.now(); sharp.hush(last + 500); raf = requestAnimationFrame(loop) },
     stop() { run = false; cancelAnimationFrame(raf) },
     draw, setParty(p) { street.setParty(p); if (view.still) draw(T) },
     lap: t => lapAt(t, TL),
@@ -165,7 +161,7 @@ async function create(canvas, base = '', { still = false } = {}) {
     celebrate() { view.party = true },
     // Glide from the door over the grounds. to() settles true on arrival, false if a finger took over.
     tour: {
-      open(lift = 0) { tour.lift = lift; Object.assign(tour, { ...STOPS.house, d: reach(STOPS.house.d), vx: 0, vz: 0, held: false, bTo: 1 }); if (T < TL.end) T = TL.end; view.tour = tour; minGap = 0; if (still) { tour.b = tour.glow = 1; draw(T) } else api.start() },
+      open(lift = 0) { tour.lift = lift; Object.assign(tour, { ...STOPS.house, d: reach(STOPS.house.d), vx: 0, vz: 0, held: false, bTo: 1 }); if (T < TL.end) T = TL.end; view.tour = tour; minGap = 0; sharp.enter('tour'); tune(); if (still) { tour.b = tour.glow = 1; draw(T) } else api.start() },
       close(now) { endTrip(false); tour.bTo = 0; tour.vx = tour.vz = 0; tour.held = false; if (still || now) { if (!still) minGap = 24; tour.b = 0; view.tour = null; draw(T); return Promise.resolve() } return new Promise(r => { tour.closed = r }) },
       to(name, secs) {
         endTrip(false); const g = STOPS[name], b = { x: g.x, z: g.z, a: g.a, d: reach(g.d) }, a = { x: tour.x, z: tour.z, a: tour.a, d: tour.d }, far = Math.hypot(a.x - b.x, a.z - b.z)

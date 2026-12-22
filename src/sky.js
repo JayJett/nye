@@ -7,7 +7,7 @@ export function bakedSky(r, paint, uniforms = {}, w = 1280) {
   const m = new Mesh(new SphereGeometry(r, 24, 16), new ShaderMaterial({
     side: BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { tex },
     vertexShader: `varying vec3 d;void main(){d=normalize(position);vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}`,
-    fragmentShader: `varying vec3 d;uniform sampler2D tex;float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}void main(){vec3 n=normalize(d);vec3 c=texture2D(tex,vec2(atan(n.z,n.x)*.15915494+.5,asin(clamp(n.y,-1.,1.))*.31830989+.5)).rgb;gl_FragColor=vec4(c+(h2(gl_FragCoord.xy)-.5)*.014,1.);}`
+    fragmentShader: `varying vec3 d;uniform sampler2D tex;float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}void main(){vec3 n=normalize(d);vec3 c=texture2D(tex,vec2(atan(n.z,n.x)*.15915494+.5,asin(clamp(n.y,-1.,1.))*.31830989+.5)).rgb;gl_FragColor=vec4(c+(h2(gl_FragCoord.xy)-.5)*.005,1.);}`
   })); m.frustumCulled = false; m.renderOrder = -10
   m.userData.bake = renderer => {
     const rt = new WebGLRenderTarget(w, w / 2, { minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, depthBuffer: false })

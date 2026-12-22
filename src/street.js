@@ -1,6 +1,6 @@
 import { Vector2, InstancedMesh, Object3D, ShapeGeometry, Scene, PerspectiveCamera, Mesh, PlaneGeometry, BoxGeometry, CylinderGeometry, SphereGeometry, IcosahedronGeometry, ShaderMaterial, MeshLambertMaterial, MeshBasicMaterial, AdditiveBlending, Points, BufferGeometry, BufferAttribute, Vector3, Group, HemisphereLight, DirectionalLight, PointLight, CanvasTexture, RepeatWrapping, DoubleSide, Fog, Color, Quaternion, QuadraticBezierCurve3, TubeGeometry, Shape, ExtrudeGeometry, Matrix4 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { rng, NOISE, clamp, lerp, span, ease, breathe } from './util.js'
+import { rng, NOISE, FINE, clamp, lerp, span, ease, breathe } from './util.js'
 import { stars, skyDome, fireworks } from './sky.js'
 import { makeCar } from './car.js'
 import { AT, BLOCKS, LOT, LANE, LANE_W, ROAD, PATH, BAYS, KERBS, KERB_CARS, LOT_CARS, LAMPS, ROAD_LAMPS, WALK, inside, near, beyondRoad } from './plan.js'
@@ -152,7 +152,7 @@ export async function makeStreet() {
   const gnd = new Mesh(new PlaneGeometry(420, 420), new ShaderMaterial({
     uniforms: spill,
     vertexShader: `varying vec3 w;void main(){vec4 m=modelMatrix*vec4(position,1.);w=m.xyz;gl_Position=projectionMatrix*viewMatrix*m;}`,
-    fragmentShader: `${NOISE}${PALETTE}varying vec3 w;uniform float uT,uBeat,uUp;void main(){float z=w.z;float g=n2(w.xz*9.)*.5+n2(w.xz*31.)*.5;float D=length(w-cameraPosition);
+    fragmentShader: `${NOISE}${FINE}${PALETTE}varying vec3 w;uniform float uT,uBeat,uUp;void main(){float z=w.z;mat2 tw=mat2(.8,.6,-.6,.8);float g=n2s(tw*w.xz*3.7)*.6+n2s(w.xz*tw*14.)*.4;float D=length(w-cameraPosition);
       vec3 grass=vec3(.075,.115,.085)*(.55+.9*g);float lawn=step(-13.3,w.x)*step(w.x,13.3)*step(z,12.5);
       vec3 c=mix(vec3(.048,.088,.074)*(.6+.8*n2(w.xz*.7)),grass,lawn);
       vec3 A=pal(uT*.42),B=pal(uT*.42+1.7);float wd=1.9+max(z,0.)*.36;float s=exp(-pow((w.x-.95)/wd,2.))*exp(-max(z-1.,0.)*.13)*step(-.2,z);
@@ -162,8 +162,8 @@ export async function makeStreet() {
   const roadMat = new ShaderMaterial({
     uniforms: spill, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     vertexShader: gnd.material.vertexShader,
-    fragmentShader: `${NOISE}${PALETTE}varying vec3 w;uniform float uT,uBeat,uUp;void main(){float z=w.z;float g=n2(w.xz*9.)*.5+n2(w.xz*31.)*.5;float D=length(w-cameraPosition);
-      vec3 c=vec3(.112,.103,.185)*(.75+.5*g);
+    fragmentShader: `${NOISE}${FINE}${PALETTE}varying vec3 w;uniform float uT,uBeat,uUp;void main(){float z=w.z;mat2 tw=mat2(.8,.6,-.6,.8);float g=n2s(tw*w.xz*3.7)*.6+n2s(w.xz*tw*14.)*.4;float D=length(w-cameraPosition);
+      vec3 c=vec3(.112,.103,.185)*(.86+.28*g);
       if(z<42.&&abs(w.x)<24.){vec3 A=pal(uT*.42),B=pal(uT*.42+1.7);float wd=1.7+max(z,0.)*.34;float s=exp(-pow((w.x-.95)/wd,2.))*exp(-max(z-5.5,0.)*.15)*step(0.,z);
       float wet=.55+.9*pow(n2(vec2(w.x*2.2,z*.35)+3.),2.);c+=mix(A,B,smoothstep(-2.,3.,w.x))*s*.42*wet*(.9+.12*uBeat);
       vec2 q=vec2(atan(w.x-.95,z+1.)*9.+uT*.42,log(max(z,0.)+1.)*7.);float d=smoothstep(.24,.08,length(fract(q)-.5))*step(.5,h2(floor(q)));c+=d*vec3(1.,.93,.82)*s*.26;
@@ -184,7 +184,7 @@ export async function makeStreet() {
   // the lane starts at our fence line; the shared lot fills in behind it
   flat([[-13.4, 12.2], [-7.95, 12.1], [-7.95, 8.0], [-2.65, 7.8], [-2.65, 5.75], [2.65, 5.75], [2.65, 5.55], [13.4, 5.05], [18, 4], [18, 14], [6, 22], [-3, 26], [-13.4, 26]], -.02, roadMat)
   flat(LOT, -.022, roadMat); strip(smooth(LANE), wide(LANE_W), -.012, roadMat); strip(smooth(ROAD, 4), 8.6, -.03, roadMat)
-  const paint = (a, col = '1.,1.,1.') => new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, uniforms: { uA: { value: a } }, vertexShader: `varying vec2 u;varying vec3 w;void main(){u=uv;w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `${NOISE}varying vec2 u;varying vec3 w;uniform float uA;void main(){gl_FragColor=vec4(${col},uA*(.55+.45*n2(w.xz*7.)));}` })
+  const paint = (a, col = '1.,1.,1.') => new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, uniforms: { uA: { value: a } }, vertexShader: `varying vec2 u;varying vec3 w;void main(){u=uv;w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `${NOISE}${FINE}varying vec2 u;varying vec3 w;uniform float uA;void main(){gl_FragColor=vec4(${col},uA*(.55+.45*n2s(w.xz*7.)));}` })
   const line = paint(.42), dash = paint(.42); dash.fragmentShader = dash.fragmentShader.replace('void main(){', 'void main(){if(fract(u.x/9.)>.36)discard;')
   strip(smooth(ROAD, 4), .16, .004, dash); for (const o of [-2.35, 2.35]) strip(smooth(ROAD, 4), .09, .004, paint(.22), o)
   const foot = new MeshLambertMaterial({ color: '#a29cb0' }); strip(smooth(PATH, 4), 1.7, .03, foot); strip(smooth(ROAD, 4), 1.4, .03, foot, -5.3)
@@ -212,7 +212,7 @@ export async function makeStreet() {
     const a = new Mesh(new PlaneGeometry(5.6, 1.9), new MeshBasicMaterial({ map: t, transparent: true, opacity: .34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); a.rotation.set(-Math.PI / 2, 0, .34); a.position.set(3.4, .0, 9.6); scene.add(a) }
 
   // neighbouring terraces: outlines from the site plan, windows lit at random
-  const fadeU = { value: 0 }, one = { value: 0 }
+  const fadeU = { value: 0 }, one = { value: 0 }, fading = []
   for (const b of BLOCKS) {
     await breathe()
     const pts = b.p, P = [], U = [], N = [], n = pts.length, cx0 = pts.reduce((a, p) => a + p[0], 0) / n; let run = 0
@@ -224,12 +224,15 @@ export async function makeStreet() {
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(P), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(U), 2)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3))
     const m = new Mesh(g, new ShaderMaterial({ side: DoubleSide, uniforms: { uUp, uFade: b.fade ? fadeU : one, uS: { value: R() * 90 }, uRoof: { value: new Color(b.old == null ? '#332f4d' : ['#2a2740', '#3a544c', '#5c5a78', '#4c2430'][b.old]) } },
       vertexShader: `varying vec2 u;varying vec3 n,w;void main(){u=uv;n=normal;w=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-      fragmentShader: `${NOISE}varying vec2 u;varying vec3 n,w;uniform float uFade,uS,uUp;uniform vec3 uRoof;void main(){if(uFade>0.&&h2(gl_FragCoord.xy+fract(uFade*17.)*61.)<uFade*1.02)discard;
-        vec3 c;if(n.y>.5){float rib=smoothstep(.0,.10,abs(fract(u.x*2.2)-.5)*2.);c=uRoof*(.82+.18*rib)*(1.+uUp*.75);}
-        else{vec2 g=u/vec2(2.65,2.75);vec2 f=fract(g);vec2 id=floor(g);float r=h2(id+uS);float win=step(.2,f.x)*step(f.x,.8)*step(.22,f.y)*step(f.y,.74);float seam=smoothstep(.12,.0,abs(fract(u.x*2.4)-.5));
+      fragmentShader: `${NOISE}varying vec2 u;varying vec3 n,w;uniform float uFade,uS,uUp;uniform vec3 uRoof;void main(){
+        vec2 pw=max(fwidth(u),1e-4);float lines=1.-smoothstep(.10,.30,pw.x*1.0);vec2 e=pw/vec2(2.65,2.75)*.75;vec3 c;if(n.y>.5){float rib=mix(.93,smoothstep(.0,.10+pw.x*3.,abs(fract(u.x*2.2)-.5)*2.),lines);c=uRoof*(.82+.18*rib)*(1.+uUp*.75);}
+        else{vec2 g=u/vec2(2.65,2.75);vec2 f=fract(g);vec2 id=floor(g);float r=h2(id+uS);float win=smoothstep(.2-e.x,.2+e.x,f.x)*smoothstep(.8+e.x,.8-e.x,f.x)*smoothstep(.22-e.y,.22+e.y,f.y)*smoothstep(.74+e.y,.74-e.y,f.y);float seam=smoothstep(.12,.0,abs(fract(u.x*2.4)-.5))*lines;
           c=mix(vec3(.105,.090,.135),vec3(.17,.155,.20),step(.6,h2(id*1.3+uS)))*(1.-.25*seam);c=mix(c,mix(vec3(.05,.045,.09),mix(vec3(1.,.66,.32),vec3(1.,.80,.56),h2(id+3.))*(.55+.4*f.y),step(.52,r)),win);}
-        float D=length(w-cameraPosition);c=mix(c,vec3(.085,.062,.175),smoothstep(90.+uUp*140.,340.+uUp*220.,D));gl_FragColor=vec4(c,1.);}` })); scene.add(m)
+        float D=length(w-cameraPosition);c=mix(c,vec3(.085,.062,.175),smoothstep(90.+uUp*140.,340.+uUp*220.,D));gl_FragColor=vec4(c,1.-uFade);}` })); scene.add(m)
+    // Buildings that step aside for the camera go see-through as one piece: their shape is laid down first, then one even coat over it
+    if (b.fade) { const shape = m.material.clone(); shape.uniforms = m.material.uniforms; shape.colorWrite = false; shape.transparent = true; const s = new Mesh(g, shape); s.renderOrder = 1; m.renderOrder = 2; shape.forceSinglePass = m.material.forceSinglePass = true; s.visible = false; scene.add(s); fading.push([m, s]) }
   }
+  const fadeOut = () => { const f = fadeU.value, part = f > .002 && f < .998; for (const [m, s] of fading) { m.visible = f < .998; s.visible = part; if (m.material.transparent !== part) { m.material.transparent = part } } }
 
   const leafy = tile(256, 256, (c, w, h) => { c.fillStyle = '#9a9a9a'; c.fillRect(0, 0, w, h); for (let i = 0; i < 1500; i++) { const v = R() < .5 ? 40 + R() * 60 : 170 + R() * 85; c.fillStyle = `rgba(${v},${v},${v},${.25 + R() * .4})`; c.beginPath(); c.ellipse(R() * w, R() * h, 3 + R() * 8, 2 + R() * 4, R() * 3, 0, 7); c.fill() } }, 4, 3)
   // bush: the hill behind, the gully beside the lane, and the bank across the main road
@@ -241,7 +244,7 @@ export async function makeStreet() {
   leafy.anisotropy = 1; const leafMat = new ShaderMaterial({ uniforms: lightU,
     vertexShader: `uniform vec3 hS,hG,mC,mD;uniform vec2 fog;varying vec3 k;varying vec2 u;varying float f;void main(){vec4 w=instanceMatrix*vec4(position,1.);vec3 n=normalize(mat3(instanceMatrix)*normal);k=1.2*instanceColor*(mix(hG,hS,.5*n.y+.5)+mC*max(dot(n,mD),0.));u=uv*vec2(4.,3.);vec4 m=viewMatrix*w;f=smoothstep(fog.x,fog.y,-m.z);gl_Position=projectionMatrix*m;}`,
     fragmentShader: `uniform sampler2D map;varying vec3 k;varying vec2 u;varying float f;void main(){gl_FragColor=vec4(mix(k*texture2D(map,u).r,vec3(.102,.071,.212),f),1.);}` }), blob = det => { const tg = new IcosahedronGeometry(1, det), tp = tg.attributes.position, nn = tg.attributes.normal, seen = {}, q = new Vector3(); for (let i = 0; i < tp.count; i++) { const k = [tp.getX(i), tp.getY(i), tp.getZ(i)].map(v => v.toFixed(3)).join(), f = seen[k] || (seen[k] = (det ? .78 : .92) + R() * .42); tp.setXYZ(i, tp.getX(i) * f, tp.getY(i) * f, tp.getZ(i) * f); q.set(tp.getX(i), tp.getY(i) + .15, tp.getZ(i)).normalize(); nn.setXYZ(i, q.x, q.y, q.z); tg.attributes.uv.setXY(i, tp.getX(i) * .32 + tp.getZ(i) * .2, tp.getY(i) * .36 - tp.getZ(i) * .22) } return mergeVertices(tg, 1e-3) }
-  const behind = []   // trees our roof hides once the camera is down at the door
+  const behind = []   // trees that can't be seen once the camera is down at the door: past our roof, or back up the lane behind us
   { const cells = {}, q3 = new Vector3(), o = new Object3D(), c = new Color(), full = blob(1), plain = blob(0), crown = (() => { const L = []; for (let i = 0; i < 6; i++) { const g = blob(0), a = i * 2.51, k = i ? .6 : 0, r = i ? .5 + R() * .16 : .76; g.scale(r, r * .9, r); g.translate(Math.cos(a) * k * (i % 2 ? 1 : .8), i ? (R() - .45) * .5 : .22, Math.sin(a) * k); const p = g.attributes.position, u = g.attributes.uv, m = g.attributes.normal; for (let j = 0; j < p.count; j++) { u.setXY(j, p.getX(j) * .2 + p.getY(j) * .24, p.getZ(j) * .27 - p.getY(j) * .2); q3.set(p.getX(j) * .5 + m.getX(j) * .5, p.getY(j) * .5 + m.getY(j) * .5 + .12, p.getZ(j) * .5 + m.getZ(j) * .5).normalize(); m.setXYZ(j, q3.x, q3.y, q3.z) } L.push(g) } return mergeVertices(mergeGeometries(L), 1e-3) })(); let n = 0
     for (let tries = 0; n < 3500 && tries < 40000; tries++) {
       if (!(tries % 60)) await breathe()
@@ -253,7 +256,7 @@ export async function makeStreet() {
       o.position.set(x, Math.max(rise(x, z), 0) + s * .45, z); o.scale.set(s * (.9 + R() * .3), s * (.85 + R() * .5), s * (.9 + R() * .3)); o.rotation.set(R(), R() * 6, R()); o.updateMatrix()
       const fine = close ? (z > -25 ? full : plain) : z > 8 && (near(x, z, LANE, 17) || near(x, z, ROAD, 18)) ? crown : plain, key = `${Math.floor(x / 40)},${Math.floor(z / 40)},${fine.id},${z < -12 && z > -26 && Math.abs(x) < 12 ? 'behind' : ''}`; (cells[key] = cells[key] || { fine, m: [], c: [] }).m.push(o.matrix.clone()); cells[key].c.push(c.setHSL(.27 + R() * .11, .30 + R() * .2, .34 + R() * .24).clone()); n++
     }
-    for (const k in cells) { const q = cells[k], im = new InstancedMesh(q.fine, leafMat, q.m.length); q.m.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, q.c[i]) }); im.computeBoundingSphere(); scene.add(im); if (k.endsWith('behind')) behind.push(im) } }
+    for (const k in cells) { const q = cells[k], im = new InstancedMesh(q.fine, leafMat, q.m.length); q.m.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, q.c[i]) }); im.computeBoundingSphere(); scene.add(im); if (k.endsWith('behind') || im.boundingSphere.center.z > 24) behind.push(im) } }
   // the big old pine on the skyline
   { const P0 = [10.5, rise(10.5, -44) - 1, -44], put = (dx, dy, r, sq) => { const g = new IcosahedronGeometry(r, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + .22 * Math.sin(p.getX(i) * 7.3 + p.getY(i) * 5.1 + dx); p.setXYZ(i, p.getX(i) * k, p.getY(i) * sq * k, p.getZ(i) * k) } const nn = g.attributes.normal, q = new Vector3(); for (let i = 0; i < p.count; i++) { q.set(p.getX(i), p.getY(i) * 1.6, p.getZ(i)).normalize(); nn.setXYZ(i, q.x, q.y, q.z) } g.translate(P0[0] + dx, P0[1] + dy, P0[2]); add('pine', g) }
     M.pine = new MeshLambertMaterial({ color: '#5f7d6c', map: leafy })
@@ -288,7 +291,7 @@ export async function makeStreet() {
   { const p = new CylinderGeometry(.05, .08, 6, 8); p.translate(LX, 3, LZ - 1.2); add('trim', p); const a = new BoxGeometry(.08, .08, 1.3); a.translate(LX, 6, LZ - .6); add('trim', a) }
   const lampHead = new Mesh(new SphereGeometry(.13, 12, 8), new MeshBasicMaterial({ color: '#ffe2b8', fog: false })); lampHead.position.set(LX, 5.9, LZ); scene.add(lampHead)
   // ours, pulled up along the fence, clear of the gate
-  { const c = makeCar(); c.position.set(-.60, -.012, 7.12); c.rotation.y = Math.PI + .12; scene.add(c) }
+  { const c = makeCar(); c.position.set(-.60, .035, 7.12); c.rotation.y = Math.PI + .12; scene.add(c) }
   // cars: a lofted body, dark glass, wheels and lights
   const parked = (cx, cz, a, k) => {
     const M4 = new Matrix4().makeRotationY(a).setPosition(cx, 0, cz), put = (key, g) => { g.applyMatrix4(M4); add(key, g) }, side = (pts, w, key) => { const s = new Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); const g = new ExtrudeGeometry(s, { depth: w - .16, bevelEnabled: true, bevelThickness: .08, bevelSize: .06, bevelSegments: 1 }); g.translate(0, 0, -(w - .16) / 2); put(key, g) }
@@ -389,7 +392,7 @@ export async function makeStreet() {
   const ground = (nx, ny) => { ray.set(nx, ny, .5).unproject(cam).sub(cam.position); const k = -cam.position.y / Math.min(ray.y, -1e-3); return [cam.position.x + ray.x * k, cam.position.z + ray.z * k] }
   const spot = ([x, y, z]) => { ray.set(x, y, z).project(cam); return [ray.x, ray.y, ray.z < 1] }
   const tgt = new Vector3(), end = new Vector3(), from = new Vector3(15, 112, 104), pcol = new Color()
-  let lit = 0, litTo = 0, pop = 0, lastT = 0, roof = .40, base = .84
+  let spare = false, lit = 0, litTo = 0, pop = 0, lastT = 0, roof = .40, base = .84
   function update(t, tl, aspect, px, size, o) {
     cam.aspect = aspect
     const q0 = o.still ? 1 : span(t, tl.street[0], tl.street[1]), q = lerp(q0 * .10, 1, ease(clamp((q0 - .10) / .90))), e = 1 - Math.pow(1 - q, 2.0)
@@ -412,6 +415,7 @@ export async function makeStreet() {
       tP.set(T.x - Math.sin(T.a) * h, T.d * Math.sin(p), T.z + Math.cos(T.a) * h); tG.set(T.x, 0, T.z)
       cam.position.lerp(tP, b); tgt.lerp(tG, b); fadeU.value = lerp(fadeU.value, (1 - span(T.d, 46, 74)) * (1 - span(T.z, 14, 34)), b)
     }
+    fadeOut()
     for (const m of behind) m.visible = b > 0 || !(o.still || hold > .5)
     uUp.value = b; glowU.uA.value = b * (T ? T.glow : 0); walk.m.visible = b > 0; if (b > 0) mark.material.uniforms.uA.value = .75 * b * span(T.d, 45, 90)
     hemi.intensity = 1.15 + b * 1.5; moon.intensity = .62 + b * 1.0; scene.fog.near = 60 + b * 160; scene.fog.far = 330 + b * 260; lightU.fog.value.set(scene.fog.near, scene.fog.far); setCol(lightU.hS, hemi.color, hemi.intensity); setCol(lightU.hG, hemi.groundColor, hemi.intensity); setCol(lightU.mC, moon.color, moon.intensity); st.visible = dome.visible = b < .97; bulb.visible = sa.visible = sb.visible = b < 1 || T.d < 60
@@ -425,8 +429,8 @@ export async function makeStreet() {
     const dt = clamp(t - lastT, 0, .1); lastT = t; lit += (litTo - lit) * Math.min(1, dt * 3.2); if (o.still) lit = litTo; pop *= Math.pow(.12, dt); bU.uLit.value = lit; bU.uPop.value = pop
     pa.rotation.z = Math.sin(t * 1.5) * .035; pb.rotation.z = Math.sin(t * 1.3 + 1) * .035
     sa.position.x = -2.50 - Math.sin(t * 1.5) * .06; sb.position.x = -.02 - Math.sin(t * 1.3 + 1) * .06
-    fw.visible = !o.still && b < .9; fw2.visible = !!o.party && !o.still && b < .9; fw2.material.uniforms.uT.value = t; fw2.material.uniforms.uA.value = .8; fw2.material.uniforms.uPx.value = px * s
+    fw.visible = !spare && !o.still && b < .9; fw2.visible = !!o.party && !o.still && b < .9; fw2.material.uniforms.uT.value = t; fw2.material.uniforms.uA.value = .8; fw2.material.uniforms.uPx.value = px * s
   }
   const setParty = p => { const n = Math.min(p.lit || 0, order.length); if (n > litTo && p.me) pop = 1; litTo = n; bU.uMe.value = p.me ? n - 1 : -1; if (p.number != null) setNumber(p.number) }
-  return { scene, cam, update, setParty, ground, spot, far, big, bake: r => dome.userData.bake(r), lite() { for (const h of halos) h.visible = false; fw.visible = false; scene.remove(fw) } }
+  return { scene, cam, update, setParty, ground, spot, far, big, bake: r => dome.userData.bake(r), lite(on) { spare = !!on; for (const h of halos) h.visible = !spare } }
 }

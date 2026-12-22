@@ -1,5 +1,5 @@
 import { Scene, PerspectiveCamera, Mesh, PlaneGeometry, CylinderGeometry, ShaderMaterial, AdditiveBlending, Points, BufferGeometry, BufferAttribute, Vector3, Group, MeshBasicMaterial, DoubleSide, Color } from 'three'
-import { rng, NOISE, clamp, lerp, span, ease, breathe } from './util.js'
+import { rng, NOISE, FINE, clamp, lerp, span, ease, breathe } from './util.js'
 import { stars, skyDome, fireworks } from './sky.js'
 
 // The map covers 174.60–174.95°E, 41.40–41.18°S. The scene is centred on the suburb, not on any house.
@@ -33,8 +33,8 @@ export async function makeCity(tex) {
   const vs = `varying vec2 u;varying vec3 n,w;void main(){u=uv;n=normal;w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
   scene.add(new Mesh(tg, new ShaderMaterial({
     uniforms: U, vertexShader: vs,
-    fragmentShader: `${NOISE}varying vec2 u;varying vec3 n,w;uniform sampler2D uMap;uniform vec3 uHaze,uCam;void main(){vec3 m=texture2D(uMap,u).rgb;if(m.g<.502)discard;
-      vec3 N=normalize(n);float l=max(dot(N,normalize(vec3(-.55,.62,-.45))),0.);float g=fbm2(w.xz*6.);
+    fragmentShader: `${NOISE}${FINE}varying vec2 u;varying vec3 n,w;uniform sampler2D uMap;uniform vec3 uHaze,uCam;void main(){vec3 m=texture2D(uMap,u).rgb;if(m.g<.502)discard;
+      vec3 N=normalize(n);float l=max(dot(N,normalize(vec3(-.55,.62,-.45))),0.);float g=fbm2s(w.xz*6.);
       vec3 c=mix(vec3(.030,.024,.070),vec3(.150,.140,.270),pow(l,1.5))*(.72+.5*g);
       float U=m.b;c+=vec3(1.,.50,.22)*U*(.10+.34*g*g+.30*U*U*g);
       float D=length(uCam-w);c=mix(c,uHaze,1.-exp(-D*.030));gl_FragColor=vec4(c,1.);}`
@@ -42,10 +42,10 @@ export async function makeCity(tex) {
   const wg = new PlaneGeometry(80, 80, 1, 1); wg.rotateX(-Math.PI / 2)
   const water = new Mesh(wg, new ShaderMaterial({
     uniforms: U, vertexShader: vs,
-    fragmentShader: `${NOISE}varying vec3 w;uniform sampler2D uMap;uniform vec3 uHaze,uCam;uniform float uT;void main(){
+    fragmentShader: `${NOISE}${FINE}varying vec3 w;uniform sampler2D uMap;uniform vec3 uHaze,uCam;uniform float uT;void main(){
       vec2 q=vec2((w.x/${KX.toFixed(2)}+${(C[1] - B[0]).toFixed(4)})/${(B[2] - B[0]).toFixed(4)},1.-(${(B[3] - C[0]).toFixed(4)}+w.z/${KY.toFixed(1)})/${(B[3] - B[1]).toFixed(4)});
       vec3 V=normalize(uCam-w);float D=length(uCam-w);
-      float rip=n2(w.xz*26.+vec2(uT*.7,0.))*.6+n2(w.xz*61.-uT)*.4;vec2 k=normalize(-V.xz+1e-4);
+      float rip=n2s(w.xz*26.+vec2(uT*.7,0.))*.6+n2s(w.xz*61.-uT)*.4;vec2 k=normalize(-V.xz+1e-4);
       float gl=0.;for(int i=1;i<7;i++){float s=float(i);gl+=texture2D(uMap,q+k*vec2(1.,-1.2)*.0042*s+vec2(rip-.5)*.004*s).b*(1.-s*.13);}
       float inb=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
       vec3 c=vec3(.026,.046,.150)+vec3(.05,.08,.20)*rip*.42;c+=vec3(1.,.55,.26)*gl*inb*(.08+.34*rip);

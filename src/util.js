@@ -16,6 +16,11 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
 float fbm2(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n2(p);p=p*2.03+17.1;a*=.5;}return s;}
 float fbm3(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+11.7;a*=.5;}return s;}
 `
+// The same noise, fading to its average before the pattern gets finer than the pixels. Without this it turns to speckle. Fragment shaders only.
+export const FINE = `
+float n2s(vec2 x){vec2 d=fwidth(x);return mix(.5,n2(x),1.-smoothstep(.22,.75,max(d.x,d.y)));}
+float fbm2s(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n2s(p);p=p*2.03+17.1;a*=.5;}return s;}
+`
 
 // Heavy set-up runs in slices of a few milliseconds, so whatever is moving on the page keeps moving
 let sliceStart = 0
