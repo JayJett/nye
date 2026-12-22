@@ -205,7 +205,7 @@
     sceneReady = (async () => {
       if (!canDraw) return null
       try {
-        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=7'; t.onload = ok; t.onerror = no; document.head.append(t) })
+        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=8'; t.onload = ok; t.onerror = no; document.head.append(t) })
         await document.fonts.load('800 88px Bricolage').catch(() => {})
         const j = await Journey.create($('house'), 'flight/', { still: Sparks.reduce })
         $('house').addEventListener('webglcontextlost', e => { e.preventDefault(); j.stop(); scene = null; document.body.classList.remove('scene-live', 'scene-on'); if (touring) closeTour(true) })

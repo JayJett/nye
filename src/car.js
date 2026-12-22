@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clamp, lerp } from './util.js'
 
 // A small cream convertible with its roof down. Nose along +x, wheels on y = 0, driver on the right.
-const PAINT = '#fbf5e8', TAN = '#b4703f', DARK = '#1b1728', FABRIC = '#2b2440', ALLOY = '#d8d5e2', TYRE = '#17141f'
+const PAINT = '#fbf5e8', SEAT = '#35323c', DARK = '#1b1728', FABRIC = '#2b2440', ALLOY = '#d8d5e2', TYRE = '#17141f'
 //        x     half width  sill   shoulder  crown
 const ST = [[1.915, .30, .42, .54, .58], [1.89, .52, .30, .62, .665], [1.80, .70, .23, .69, .745], [1.62, .795, .185, .755, .82], [1.36, .84, .17, .81, .885], [1.00, .858, .165, .86, .935], [.66, .865, .165, .895, .965], [.60, .865, .165, .90, .965],
   [.595, .865, .165, .90, 0], [.2, .867, .165, .905, 0], [-.3, .867, .165, .91, 0], [-.8, .866, .165, .92, 0], [-1.03, .864, .165, .925, 0],
@@ -27,7 +27,7 @@ export function makeCar() {
   const section = ([, w, lo, sh, top], h = Math.min(1, (sh - lo) / .42)) => top
     ? [[.72 * w, lo], [.95 * w, lo + .035 * h], [w, lo + .16 * h], [1.004 * w, (lo + sh) / 2 + .06 * h], [.988 * w, sh - .07 * h], [.945 * w, sh - .012], [.86 * w, lerp(sh, top, .42)], [.62 * w, lerp(sh, top, .78)], [.32 * w, lerp(sh, top, .96)], [0, top]].map(p => [...p, 0])
     : [[.72 * w, lo], [.95 * w, lo + .035 * h], [w, lo + .16 * h], [1.004 * w, (lo + sh) / 2 + .06 * h], [.988 * w, sh - .07 * h], [.95 * w, sh], [.90 * w, sh + .006], [.865 * w, sh - .03], [.84 * w, .46], [0, .42]].map((p, i) => [...p, i > 6 ? 1 : 0])
-  const P = [], C = [], I = [], K = [], In = [], full = FINE.map(s => { const h = [[0, s[2], 0], ...section(s)]; return [...h.map(([z, y, k]) => [z, y, k]), ...h.slice(0, -1).reverse().map(([z, y, k]) => [-z, y, k])] }), M = full[0].length, paint = new Color(PAINT), tan = new Color(TAN)
+  const P = [], C = [], I = [], K = [], In = [], full = FINE.map(s => { const h = [[0, s[2], 0], ...section(s)]; return [...h.map(([z, y, k]) => [z, y, k]), ...h.slice(0, -1).reverse().map(([z, y, k]) => [-z, y, k])] }), M = full[0].length, paint = new Color(PAINT), tan = new Color(SEAT)
   full.forEach((sec, i) => sec.forEach(([z, y, k]) => { P.push(FINE[i][0], y, z); K.push(k); const q = k ? tan : paint, d = k ? lerp(.45, 1, clamp((y - .42) / .5)) : lerp(.50, 1, clamp((y - .16) / .42)); C.push(q.r * d, q.g * d, q.b * d) }))
   for (let i = 0; i < FINE.length - 1; i++) for (let j = 0; j < M - 1; j++) { const a = i * M + j, b = a + M; (K[a] && K[a + 1] && K[b] && K[b + 1] ? In : I).push(a, a + 1, b, a + 1, b + 1, b) }
   for (const [i, f] of [[0, 1], [FINE.length - 1, -1]]) { const o = P.length / 3; P.push(FINE[i][0] + .012 * f, (FINE[i][2] + FINE[i][4]) / 2, 0); C.push(paint.r, paint.g, paint.b); for (let j = 0; j < M - 1; j++) f > 0 ? I.push(o, i * M + j + 1, i * M + j) : I.push(o, i * M + j, i * M + j + 1) }
@@ -57,8 +57,8 @@ export function makeCar() {
   })
   both(s => put(new CapsuleGeometry(.009, 1.60, 2, 6), ALLOY, -.21, .925, .80 * s, [0, 0, Math.PI / 2], [1, 1, 1], lit))
   // cabin
-  const seat = (x, z, w, h) => { const b = new CapsuleGeometry(.075, h, 4, 14); put(b, TAN, x - .05, .64 + h / 2, z, [0, 0, .20], [1.1, 1, w / .15]); put(new CapsuleGeometry(.05, .09, 4, 12), TAN, x - .165, .825 + h, z, [Math.PI / 2, 0, .1], [.9, 1.35, 1.35]); put(new BoxGeometry(.46, .13, w), TAN, x + .20, .52, z); for (const d of [-.05, .05]) put(new CylinderGeometry(.008, .008, .16, 5), ALLOY, x - .15, .755 + h, z + d) }
-  seat(-.18, .36, .46, .34); seat(-.18, -.36, .46, .34); put(new CapsuleGeometry(.07, 1.02, 3, 8), TAN, -.90, .76, 0, [Math.PI / 2, 0, -.15], [1.1, 1, 2.5]); put(new BoxGeometry(.34, .12, 1.16), TAN, -.70, .56, 0)
+  const seat = (x, z, w, h) => { const b = new CapsuleGeometry(.075, h, 4, 14); put(b, SEAT, x - .05, .64 + h / 2, z, [0, 0, .20], [1.1, 1, w / .15]); put(new CapsuleGeometry(.05, .09, 4, 12), SEAT, x - .165, .825 + h, z, [Math.PI / 2, 0, .1], [.9, 1.35, 1.35]); put(new BoxGeometry(.46, .13, w), SEAT, x + .20, .52, z); for (const d of [-.05, .05]) put(new CylinderGeometry(.008, .008, .16, 5), ALLOY, x - .15, .755 + h, z + d) }
+  seat(-.18, .36, .46, .34); seat(-.18, -.36, .46, .34); put(new CapsuleGeometry(.07, 1.02, 3, 8), SEAT, -.90, .76, 0, [Math.PI / 2, 0, -.15], [1.1, 1, 2.5]); put(new BoxGeometry(.34, .12, 1.16), SEAT, -.70, .56, 0)
   put(new BoxGeometry(.26, .20, 1.44), DARK, .50, .82, 0); put(new TorusGeometry(.155, .014, 4, 20), DARK, .27, .94, .36, [0, Math.PI / 2, -.38])
   // folded roof
   put(new CapsuleGeometry(.085, 1.16, 4, 12), FABRIC, -1.17, 1.0, 0, [Math.PI / 2, 0, 0], [2.1, 1, 1]); put(new CapsuleGeometry(.06, 1.08, 4, 10), FABRIC, -1.10, 1.075, 0, [Math.PI / 2, 0, 0], [2.2, 1, 1])

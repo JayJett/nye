@@ -35,7 +35,7 @@ body::before {
 }
 #scene {
   position: absolute; top: 0; left: 0; right: 0; height: 100vh; height: 100svh; min-height: 560px; z-index: 0; overflow: hidden; pointer-events: none;
-  background: url(flight/house.webp?v=2) center / cover no-repeat;
+  background: url(flight/house.webp?v=3) center / cover no-repeat;
   -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent);
 }
 #house { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .7s; }
@@ -418,7 +418,7 @@ button:disabled { opacity: .55; cursor: progress; }
 }
 #toast.bad { background: #ffd9cf; color: #5a1406; }
 
-@media (min-aspect-ratio: 1/1) { #scene { background-image: url(flight/house-wide.webp?v=2); } .caption, .month { bottom: 9%; } .caption.top { top: 12%; } }
+@media (min-aspect-ratio: 1/1) { #scene { background-image: url(flight/house-wide.webp?v=3); } .caption, .month { bottom: 9%; } .caption.top { top: 12%; } }
 @media (min-width: 620px) {
   .choices { grid-template-columns: 1.15fr .9fr 1.35fr; }
   .choices button[data-status="yes"] { grid-column: auto; min-height: 56px; font-size: 18px; }
