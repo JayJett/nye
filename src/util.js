@@ -16,3 +16,7 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
 float fbm2(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n2(p);p=p*2.03+17.1;a*=.5;}return s;}
 float fbm3(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+11.7;a*=.5;}return s;}
 `
+
+// Heavy set-up runs in slices of a few milliseconds, so whatever is moving on the page keeps moving
+let sliceStart = 0
+export const breathe = async () => { const n = performance.now(); if (n - sliceStart > 6) { await new Promise(r => setTimeout(r)); sliceStart = performance.now() } }

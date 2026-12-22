@@ -1,1 +1,1 @@
-{"name":"New Year’s Eve","short_name":"NYE","start_url":"./","display":"standalone","background_color":"#120c24","theme_color":"#120c24","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"New Year’s Eve","short_name":"NYE","display":"standalone","background_color":"#120c24","theme_color":"#120c24","icons":[{"src":"icon-2027-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

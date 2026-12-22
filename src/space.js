@@ -1,6 +1,6 @@
 import { Scene, PerspectiveCamera, Mesh, SphereGeometry, PlaneGeometry, ShaderMaterial, AdditiveBlending, BackSide, Points, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, Group, DoubleSide } from 'three'
 import { rng, NOISE, clamp, lerp, span, ease, easeOut, easeIO } from './util.js'
-import { stars } from './sky.js'
+import { stars, bakedSky } from './sky.js'
 
 const ORBIT = 10, ER = 0.95, SR = 1.75, WLG = [-41.29, 174.78]
 const local = (lat, lon) => { const p = (lon + 180) * Math.PI / 180, l = lat * Math.PI / 180; return new Vector3(-Math.cos(p) * Math.cos(l), Math.sin(l), Math.sin(p) * Math.cos(l)) }
@@ -11,13 +11,7 @@ export function makeSpace(tex) {
   const scene = new Scene(), cam = new PerspectiveCamera(45, 1, 0.02, 400)
   const st = stars(3600, 200, 3); scene.add(st)
 
-  const milky = new Mesh(new SphereGeometry(200, 24, 16), new ShaderMaterial({
-    side: BackSide, depthWrite: false, depthTest: false,
-    vertexShader: `varying vec3 d;void main(){d=normalize(position);vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}`,
-    fragmentShader: `${NOISE}varying vec3 d;void main(){vec3 n=normalize(d);float b=dot(n,normalize(vec3(.35,.8,-.25)));float band=exp(-b*b*9.);
-      float c=fbm3(n*4.+3.);vec3 col=vec3(.028,.018,.062)+vec3(.15,.085,.24)*band*c*c*1.7+vec3(.16,.07,.08)*band*smoothstep(.5,.8,fbm3(n*7.))*.45;
-      col+=(h2(gl_FragCoord.xy)-.5)*.012;gl_FragColor=vec4(col,1.);}`
-  })); milky.renderOrder = -10; milky.frustumCulled = false; scene.add(milky)
+  const milky = bakedSky(200, `float b=dot(n,normalize(vec3(.35,.8,-.25)));float band=exp(-b*b*9.);float c=fbm3(n*4.+3.);col=vec3(.028,.018,.062)+vec3(.15,.085,.24)*band*c*c*1.7+vec3(.16,.07,.08)*band*smoothstep(.5,.8,fbm3(n*7.))*.45;`); scene.add(milky)
 
   const sunU = { uT: { value: 0 }, uA: { value: 1 } }
   scene.add(new Mesh(new SphereGeometry(SR, 48, 32), new ShaderMaterial({
@@ -128,5 +122,5 @@ export function makeSpace(tex) {
     ringU.uP.value = p; ringU.uT.value = t; ringU.uPx.value = size / 844 * px; ringU.uA.value = span(t, 0.1, 0.9) * (1 - ease(span(dive, 0.15, 0.6)))
     st.material.uniforms.uT.value = t; st.material.uniforms.uPx.value = px
   }
-  return { scene, cam, update }
+  return { scene, cam, update, bake: r => milky.userData.bake(r) }
 }

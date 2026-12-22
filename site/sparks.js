@@ -5,10 +5,10 @@ const Sparks = (() => {
   const sky = document.getElementById('sky')
   const ctx = sky.getContext('2d')
   const GOLD = [255, 211, 122], WHITE = [255, 247, 232], EMBER = [255, 107, 74], FROST = [143, 227, 255]
-  let W = 0, H = 0, DPR = 1, parts = [], glints = [], frame = 0, last = 0, quiet = false
+  let W = 0, H = 0, DPR = 1, sharp = 1.5, slow = 17, parts = [], glints = [], frame = 0, last = 0, quiet = false
 
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2)
+    DPR = Math.min(window.devicePixelRatio || 1, sharp)
     W = innerWidth; H = innerHeight
     sky.width = Math.round(W * DPR); sky.height = Math.round(H * DPR)
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0)
@@ -37,6 +37,7 @@ const Sparks = (() => {
 
   // A spark: short bright streak; some fork once into smaller sparks, like a sparkler.
   function spark(x, y, o = {}) {
+    if (parts.length > 900) return
     const ang = o.ang ?? Math.random() * Math.PI * 2
     const sp = (o.speed ?? 2.2) * (0.45 + Math.random() * 0.9)
     parts.push({
@@ -84,7 +85,9 @@ const Sparks = (() => {
   function wake() { if (!awake) { awake = true; last = performance.now(); requestAnimationFrame(loop) } }
 
   function loop(t) {
-    const dt = Math.min(48, t - last) || 16; last = t
+    const gap = t - last, dt = Math.min(48, gap) || 16; last = t
+    // fewer pixels if this phone can't keep the sparks above 24 frames a second
+    if (gap > 0 && gap < 400) { slow = slow * .85 + gap * .15; if (slow > 37 && sharp > .75) { sharp *= .7; slow = 17; resize() } }
     const k = dt / 16.67
     ctx.clearRect(0, 0, W, H)
     drawGlints(t)
@@ -138,17 +141,12 @@ const Sparks = (() => {
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr)
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    const drawText = (clipX) => {
-      c.clearRect(0, 0, cw, ch)
-      c.save()
-      c.beginPath(); c.rect(0, 0, clipX, ch); c.clip()
-      c.font = font; c.textAlign = 'center'; c.textBaseline = 'alphabetic'
-      c.shadowColor = 'rgba(255,150,60,0.9)'; c.shadowBlur = size * 0.22
-      c.fillStyle = 'rgba(255,190,110,0.55)'; c.fillText(text, baseX, baseY)
-      c.shadowColor = 'rgba(255,214,140,1)'; c.shadowBlur = size * 0.07
-      c.fillStyle = '#FFF4DC'; c.fillText(text, baseX, baseY)
-      c.restore()
-    }
+    // The glow is slow to draw, so the whole name is drawn once and then uncovered
+    const ready = document.createElement('canvas'); ready.width = canvas.width; ready.height = canvas.height
+    { const k = ready.getContext('2d'); k.setTransform(dpr, 0, 0, dpr, 0, 0); k.font = font; k.textAlign = 'center'; k.textBaseline = 'alphabetic'
+      k.shadowColor = 'rgba(255,150,60,0.9)'; k.shadowBlur = size * 0.22; k.fillStyle = 'rgba(255,190,110,0.55)'; k.fillText(text, baseX, baseY)
+      k.shadowColor = 'rgba(255,214,140,1)'; k.shadowBlur = size * 0.07; k.fillStyle = '#FFF4DC'; k.fillText(text, baseX, baseY) }
+    const drawText = clipX => { c.clearRect(0, 0, cw, ch); const w = Math.round(Math.min(cw, clipX) * dpr); if (w > 0) c.drawImage(ready, 0, 0, w, ready.height, 0, 0, w / dpr, ready.height / dpr) }
 
     if (reduce || instant) { drawText(cw); return }
 
@@ -212,7 +210,7 @@ const Sparks = (() => {
   }
 
   // The house scene has its own stars, so the drifting glitter rests while it is showing.
-  function setQuiet(on) { quiet = on; ctx.clearRect(0, 0, W, H); if (on) return; if (reduce) drawGlints(0); else wake() }
+  function setQuiet(on) { if (on === quiet) return; quiet = on; ctx.clearRect(0, 0, W, H); if (on) return; if (reduce) drawGlints(0); else wake() }
 
   addEventListener('resize', resize)
   resize()

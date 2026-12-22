@@ -52,6 +52,12 @@
     const two = n => String(n).padStart(2, '0')
     return (d ? d + 'd ' : '') + two(h) + 'h ' + two(m) + 'm ' + two(s) + 's'
   }
+  // before the start, on the night, or after midnight. Hosts can look ahead from Host tools.
+  let peek = ''
+  const nowMs = () => Date.now() + offset
+  const phase = () => peek || (nowMs() < Date.parse(state.event.starts_at) ? 'before' : nowMs() < Date.parse(state.event.midnight) ? 'night' : 'after')
+  const nextYear = () => parts(state.event.midnight, { year: 'numeric' }).year
+  const picks = t => String(t || '').split('•').map(x => x.trim()).filter(Boolean)
   const infoText = r => typeof r === 'string' ? r : (r && r.v) || ''
   let tt
   function toast(msg, bad) {
@@ -79,7 +85,11 @@
     if (!res.ok) throw new Error((data && data.message) || 'That didn’t save. Try again.')
     return data
   }
-  function apply(data) { state = data; offset = data.now - Date.now(); render() }
+  let lastData = ''
+  function apply(data, quiet) {
+    const same = lastData === (lastData = JSON.stringify({ ...data, now: 0 })); state = data; offset = data.now - Date.now()
+    if (!(quiet && same && view !== 'host')) render()
+  }
   async function save(act, p, btn, say) {
     if (btn) btn.disabled = true
     saving++
@@ -92,7 +102,8 @@
   }
   async function refresh() {
     if (!state || saving || document.hidden) return
-    try { const data = await call('read'); if (!saving && data && !data.problem) apply(data) } catch (e) {}
+    try { const data = await call('read'); if (!saving && data && !data.problem) apply(data, true) } catch (e) {}
+    loadPhotos()
   }
 
   function showMissing(kind) {
@@ -166,10 +177,10 @@
     sceneReady = (async () => {
       if (!canDraw) return null
       try {
-        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=3'; t.onload = ok; t.onerror = no; document.head.append(t) })
+        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=4'; t.onload = ok; t.onerror = no; document.head.append(t) })
         await document.fonts.load('800 88px Bricolage').catch(() => {})
         const j = await Journey.create($('house'), 'flight/', { still: Sparks.reduce })
-        $('house').addEventListener('webglcontextlost', e => { e.preventDefault(); j.stop(); scene = null; document.body.classList.remove('scene-live') })
+        $('house').addEventListener('webglcontextlost', e => { e.preventDefault(); j.stop(); scene = null; document.body.classList.remove('scene-live', 'scene-on'); if (touring) closeTour(true) })
         scene = j; dressScene(); return j
       } catch (e) { return null }
     })()
@@ -186,19 +197,25 @@
     scene.setParty({ lit: +state.counts.heads || 0, number: n || '', me: state.me.status === 'yes' && !state.me.is_host })
   }
   // Fit our house between the hero text and the address, whatever the screen or the length of the name
+  let sceneH = 0
   function frameHouse() {
-    if (!scene || view !== 'invite' || $('invite').hidden) return
-    if (document.body.classList.contains('asking')) { const top = $('stepForm').offsetTop, H = $('scene').offsetHeight; if (H && top) scene.frameAt(Math.min(.2, 26 / H + .03), Math.max(.24, (top - 10) / H)); return }
-    const H = $('scene').offsetHeight, end = $('countdown').getBoundingClientRect().bottom + scrollY, card = $('directions').getBoundingClientRect().top + scrollY
+    if (!scene || view !== 'invite' || $('invite').hidden || touring) return
+    const H = sceneH = $('scene').offsetHeight, asking = document.body.classList.contains('asking'); scene.view.melt = !asking
+    if (asking) { const top = $('stepForm').offsetTop; if (H && top) scene.frameAt(Math.min(.2, 26 / H + .03), Math.max(.24, (top - 10) / H)); return }
+    const end = ($('countdown').hidden ? $('whenLine') : $('countdown')).getBoundingClientRect().bottom + scrollY, card = $('place').getBoundingClientRect().top + scrollY
     if (H) scene.frameAt(Math.min(.62, Math.max(.28, (end + 22) / H)), Math.min(.95, Math.max(.70, (card + 4) / H)))
   }
-  function runScene() {
-    if (!scene) return
-    const show = view === 'invite' && !document.hidden && scrollY < $('scene').offsetHeight * .98 && !$('invite').hidden
-    if (scene.flying) return
-    if (show || (view === 'invite' && document.body.classList.contains('asking') && !document.hidden)) { frameHouse(); scene.view.scroll = scrollY / Math.max(1, innerHeight); scene.start(); document.body.classList.add('scene-live'); Sparks.setQuiet(true) }
+  function sceneOn() {
+    if (document.body.classList.contains('scene-live')) return
+    document.body.classList.add('scene-live'); setTimeout(() => { if (scene) document.body.classList.add('scene-on') }, 800)
+  }
+  function runScene(e) {
+    if (!scene || scene.flying) return
+    if (touring) { if (document.hidden) scene.stop(); else scene.start(); return }
+    const asking = document.body.classList.contains('asking'), show = view === 'invite' && !document.hidden && !$('invite').hidden && (asking || scrollY < (sceneH || innerHeight) * .98)
+    if (show) { if (!e || e.type !== 'scroll') frameHouse(); scene.view.scroll = scrollY / Math.max(1, innerHeight); scene.start(); sceneOn(); Sparks.setQuiet(true) }
     else scene.stop()
-    if (view === 'host') { Sparks.setQuiet(false) }
+    if (view === 'host') Sparks.setQuiet(false)
   }
   addEventListener('scroll', runScene, { passive: true })
   document.addEventListener('visibilitychange', () => { if (document.hidden && scene && !scene.flying) scene.stop(); else runScene() })
@@ -217,7 +234,7 @@
     const box = $('intro'), cap = $('caption'), month = $('month'), mName = $('monthName'), lines = flightLines(), TL = Journey.TL
     let shown = -1, mi = -1
     cap.textContent = ''; cap.className = 'caption'; month.hidden = false; month.classList.remove('on')
-    landed = false; document.body.classList.add('flying', 'scene-live'); Sparks.setQuiet(true); box.classList.add('clear'); frameHouse()
+    landed = false; sceneOn(); document.body.classList.add('flying'); Sparks.setQuiet(true); box.classList.add('clear'); frameHouse()
     await scene.fly(t => {
       if (!live()) return
       const q = Math.min(1, Math.max(0, scene.lap(t))), m = Math.min(11, Math.floor(q * 12))
@@ -270,9 +287,9 @@
     const j = await Promise.race([loadScene(), wait(5000).then(() => null)])
     if (!live()) return
     if (!j || j.view.still) return closeIntro()
-    landed = false; document.body.classList.add('flying', 'scene-live'); Sparks.setQuiet(true); frameHouse()
+    landed = false; sceneOn(); document.body.classList.add('flying'); Sparks.setQuiet(true); frameHouse()
     let shown = false
-    const trip = scene.fly(t => { if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = `Welcome back, ${first(state.me.name)}`; void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
+    const trip = scene.fly(t => { if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`; void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
     box.classList.add('clear'); await trip
     if (live()) closeIntro()
   }
@@ -297,7 +314,7 @@
   $('skip').addEventListener('click', e => { e.stopPropagation(); closeIntro() })
   $('intro').addEventListener('click', () => { if (scene && scene.flying) scene.hurry(); if (advanceNow) advanceNow() })
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('intro').hidden) closeIntro() })
-  $('replayIntro').onclick = () => { scrollTo(0, 0); playIntro() }
+  $('replayIntro').onclick = () => { peek = ''; scrollTo(0, 0); render(); playIntro() }
 
   // ——— render: invite ———
   const FINE = 'Fine print: anything you or the people you bring break, stain or mess up on the night is on you. That means covering the cost, or the time, to clean, repair or replace it.'
@@ -319,10 +336,12 @@
     } else $('banner').hidden = true
 
     $('heroName').textContent = name + ', '
-    $('heroLine').textContent = me.is_host ? 'You’re hosting New Year’s Eve' : 'You’re invited to New Year’s Eve'
-    $('rsvp').hidden = !!me.is_host
+    const ph = phase(); layout(ph)
+    $('heroLine').textContent = ph === 'after' ? 'Happy New Year' : ph === 'night' ? 'The party’s on' : me.is_host ? 'You’re hosting New Year’s Eve' : 'You’re invited to New Year’s Eve'
+    if (ph === 'after') document.title = 'Happy New Year'
     if (wrote !== name && view === 'invite') { wrote = name; Sparks.writeName($('nameCanvas'), name, heroInstant, NAME_MAX).then(runScene) }
-    $('whenLine').textContent = `${fmtDay(ev.starts_at)}, from ${fmtTime(ev.starts_at)}`
+    $('whenLine').textContent = ph === 'after' ? ev.settings.thanks || `Thanks for seeing in ${nextYear()} with us.` : ph === 'night' ? `Started at ${fmtTime(ev.starts_at)}. Come on over.` : `${fmtDay(ev.starts_at)}, from ${fmtTime(ev.starts_at)}`
+    $('countdown').hidden = ph === 'after'
 
     document.querySelectorAll('.choices button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.status === me.status)))
     const notes = {
@@ -344,6 +363,9 @@
     const where = String(ev.address).split(',').map(x => x.trim()).filter(Boolean)
     $('dWhere').textContent = where[0] || ''; $('dTown').textContent = where.slice(1).join(', ')
     $('directions').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(ev.address)
+    renderHere()
+    $('plansText').textContent = { yes: 'You’re down as coming.', maybe: 'You’re down as a maybe.', no: 'You’re down as not coming.', pending: 'We haven’t heard from you yet.' }[me.status]
+    $('plansChange').textContent = me.status === 'pending' ? 'Tell us if you’re coming' : 'Change my reply'
     renderRules(ev.info)
 
     renderFood(); renderSongs()
@@ -368,6 +390,126 @@
     dressScene(); runScene()
   }
 
+  // What the page is for changes through the night, so the order of its parts does too
+  const ORDER = {
+    before: ['rsvp', 'rules', 'here', 'guestList', 'foodBlock', 'songBlock', 'predBlock', 'accessBlock'],
+    night: ['rules', 'songBlock', 'here', 'photoBlock', 'predBlock', 'foodBlock', 'guestList', 'plansBlock', 'accessBlock'],
+    after: ['photoBlock', 'predBlock', 'accessBlock']
+  }
+  let laid = ''
+  function layout(ph) {
+    const show = ORDER[ph]
+    if (laid !== ph) { laid = ph; for (const id of show) $('invite').insertBefore($(id), $('foot')); if (ph !== 'before') loadPhotos() }
+    for (const id of new Set(Object.values(ORDER).flat())) $(id).hidden = !show.includes(id)
+    if (state.me.is_host) $('rsvp').hidden = $('plansBlock').hidden = true
+    if (!state.everyone) $('guestList').hidden = true
+    $('peekBar').hidden = !peek; if (peek) $('peekText').textContent = peek === 'night' ? 'Preview: on the night' : 'Preview: after midnight'
+  }
+
+  // ——— getting here, and where to park ———
+  const street = () => state.event.settings.street_name || 'Street parking'
+  function places() {
+    const x = state.event.settings, n = (String(state.event.address).match(/^\s*((?:\d+\/)?\d+[a-z]?)\b/i) || [])[1]
+    return {
+      house: [n ? `Number ${n}` : 'Our place', x.find_text || 'We’re at the back. Follow the lane all the way in and look for the party lights.'],
+      bays: ['Visitor parking', x.bays_text || 'At the start of our road. There are only a few spots.'],
+      street: [street(), x.street_text || 'Park on the main road and walk in.'],
+      route: ['The walk in', 'Follow the lit path from the road to our gate.'],
+      door: ['Outside our place', x.door_text || 'No parking out front. We only have one carport.']
+    }
+  }
+  function renderHere() {
+    const p = places(), row = k => { const li = el('li', k), i = el('i', '', k === 'door' ? '' : 'P'); i.setAttribute('aria-hidden', 'true'); const t = el('div'); t.append(el('b', '', p[k][0]), el('span', '', p[k][1])); li.append(i, t); return li }
+    $('hereFind').textContent = p.house[1]; $('hereList').replaceChildren(row('bays'), row('street'), row('door'))
+    for (const [id, k] of [['mapHouse', 'house'], ['mapBays', 'bays'], ['mapStreet', 'street'], ['tagHouse', 'house'], ['tagBays', 'bays'], ['tagStreet', 'street']]) $(id).textContent = p[k][0]
+    $('hereMap').querySelector('.look').hidden = !canDraw; $('parkOpen').hidden = phase() === 'after'
+  }
+
+  let touring = false, tourRun = 0, tourBack = 0, pad = { x: 0, y: 0, w: 1, h: 1 }
+  const tags = { house: 'tagHouse', bays: 'tagBays', street: 'tagStreet' }
+  function placeTags() {
+    const at = scene.tour.spots()
+    for (const k in tags) { const [x, y, ok] = at[k], t = $(tags[k]), on = ok && x > -80 && x < pad.w + 80 && y > 20 && y < pad.h; t.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%)`; if (t.dataset.on !== String(on)) { t.dataset.on = on; t.style.opacity = on ? 1 : 0 } }
+  }
+  function setStop(k) { const [title, text] = places()[k]; $('tourTitle').textContent = title; $('tourText').textContent = text; for (const b of $('tourTabs').children) b.setAttribute('aria-pressed', String(b.dataset.stop === k)) }
+  async function openTour() {
+    const j = await loadScene()
+    if (!j) { $('here').scrollIntoView({ behavior: Sparks.reduce ? 'auto' : 'smooth' }); return }
+    if (touring || j.flying || view !== 'invite') return
+    touring = true; tourBack = scrollY; const run = ++tourRun, live = () => touring && run === tourRun, go = async k => { setStop(k); return await j.tour.to(k) && live() }
+    document.body.classList.add('touring'); $('tour').hidden = false; scrollTo(0, 0); sceneOn(); Sparks.setQuiet(true); setStop('house')
+    const r = $('scene').getBoundingClientRect(); pad = { x: r.left, y: r.top, w: r.width, h: r.height }
+    const card = $('tourCard').getBoundingClientRect(); requestAnimationFrame(() => $('tour').classList.add('on'))
+    $('tourHint').textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around. Pinch to zoom.' : 'Drag to look around. Scroll to zoom.'
+    j.tour.onMove(placeTags); j.tour.open(card.width > innerWidth * .8 ? Math.max(0, (innerHeight - card.top) / innerHeight - .06) : 0); $('tourDone').focus({ preventScroll: true })
+    if (j.view.still) { setStop('route'); j.tour.to('route'); placeTags(); return }
+    await wait(3000); if (!live()) return
+    for (const k of ['bays', 'street', 'route']) { if (!await go(k)) return; await wait(2800); if (!live()) return }
+  }
+  async function closeTour(now) {
+    if (!touring) return
+    tourRun++; $('tour').classList.remove('on'); const far = now || tourBack > innerHeight * .4
+    if (scene) { const home = scene.tour.close(far); if (!far) await home }
+    touring = false; $('tour').hidden = true; document.body.classList.remove('touring'); scrollTo(0, tourBack); runScene(); $(tourBack > innerHeight * .4 ? 'hereMap' : 'parkOpen').focus({ preventScroll: true })
+  }
+  $('parkOpen').onclick = $('hereMap').onclick = openTour; $('tourDone').onclick = () => closeTour()
+  for (const b of $('tourTabs').children) b.onclick = () => { tourRun++; setStop(b.dataset.stop); if (scene) scene.tour.to(b.dataset.stop) }
+  {
+    const pt = new Map(), box = $('tourPad'), mid = () => { let x = 0, y = 0; for (const [a, b] of pt.values()) { x += a; y += b } return [(x / pt.size - pad.x) / pad.w * 2 - 1, 1 - (y / pt.size - pad.y) / pad.h * 2] }
+    const gap = () => { const [a, b] = [...pt.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }; let was = 0
+    const free = () => { tourRun++; for (const b of $('tourTabs').children) b.setAttribute('aria-pressed', 'false') }
+    box.addEventListener('pointerdown', e => { if (!scene || pt.size > 1) return; box.setPointerCapture(e.pointerId); pt.set(e.pointerId, [e.clientX, e.clientY]); tourRun++; if (pt.size === 2) was = gap(); scene.tour.grab(...mid()) })
+    box.addEventListener('pointermove', e => { if (!scene || !pt.has(e.pointerId)) return; pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size === 2) { const g = gap(); if (was) scene.tour.zoom(was / Math.max(g, 1)); was = g } else free(); scene.tour.drag(...mid()) })
+    const up = e => { if (!scene || !pt.delete(e.pointerId)) return; was = 0; if (pt.size) scene.tour.grab(...mid()); else scene.tour.release() }
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up)
+    box.addEventListener('wheel', e => { e.preventDefault(); tourRun++; if (scene) scene.tour.zoom(Math.exp(e.deltaY * .0012)) }, { passive: false })
+    const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+    $('tour').addEventListener('keydown', e => { if (e.key === 'Escape') return closeTour(); if (!scene) return; const k = keys[e.key]; if (k) { e.preventDefault(); free(); scene.tour.push(...k) } else if (e.key === '+' || e.key === '=') { free(); scene.tour.zoom(.85) } else if (e.key === '-') { free(); scene.tour.zoom(1.18) } })
+    addEventListener('resize', () => { if (touring) requestAnimationFrame(() => { const r = $('scene').getBoundingClientRect(); pad = { x: r.left, y: r.top, w: r.width, h: r.height } }) })
+  }
+
+  // ——— photo wall ———
+  const wall = { list: [], since: 0, busy: false, sending: 0 }
+  async function photoCall(act = 'list', p = {}) {
+    const r = await post('nye_photos', { c: code, act, p: { ...p, ...(wall.since ? { since: String(wall.since) } : {}) } })
+    if (r && r.ids) { const known = new Map(wall.list.map(x => [x.id, x])); for (const x of r.photos) known.set(x.id, x); const before = wall.list.map(x => x.id).join(); wall.list = r.ids.map(id => known.get(id)).filter(Boolean); if (wall.list.length) wall.since = Math.max(wall.since, wall.list[0].at); wall.open = r.open; if (before !== wall.list.map(x => x.id).join() || !wall.drawn) drawWall() }
+    return r
+  }
+  async function loadPhotos() { if (!state || wall.busy || phase() === 'before' || document.hidden) return; wall.busy = true; try { await photoCall() } catch (e) { if (!wall.drawn) drawWall() } wall.busy = false }
+  function drawWall() {
+    wall.drawn = true; const cols = [el('div'), el('div')], tall = [0, 0], wide = $('photoWall').clientWidth > 480 ? 3 : 2; while (cols.length < wide) { cols.push(el('div')); tall.push(0) }
+    const hang = (node, h) => { const i = tall.indexOf(Math.min(...tall)); cols[i].append(node); tall[i] += h + .16 }
+    for (let i = 0; i < wall.sending; i++) hang(el('div', 'hang wait', 'Adding…'), 1)
+    wall.list.forEach((x, i) => { const b = el('button', 'hang'), im = el('img'), k = Math.min(1.5, Math.max(.6, x.h / x.w)); b.type = 'button'; im.src = 'data:image/jpeg;base64,' + x.thumb; im.alt = `Photo from ${x.mine ? 'you' : x.by}`; im.loading = 'lazy'; im.decoding = 'async'; im.style.aspectRatio = String(1 / k); b.append(im, el('span', '', x.mine ? 'You' : x.by)); b.onclick = () => showPhoto(i); hang(b, k) })
+    $('photoWall').replaceChildren(...(wall.list.length || wall.sending ? cols : [el('p', 'none', 'No photos yet. Add the first one.')]))
+  }
+  // Shrink on the phone first: quick to send, and it leaves the location data behind
+  async function shrink(file) {
+    let img; try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }) } catch (e) { img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file isn’t a photo we can use.')); i.src = URL.createObjectURL(file) }) }
+    const W = img.width, H = img.height, make = (max, q, cap) => { const c = el('canvas'); for (let i = 0; i < 6; i++) { const k = Math.min(1, max / Math.max(W, H)); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const t = c.toDataURL('image/jpeg', q).split(',')[1]; if (t.length <= cap) return { t, w: c.width, h: c.height }; max *= .8; q -= .06 } throw new Error('That photo is too big. Try another.') }
+    const full = make(1500, .82, 690000), small = make(440, .74, 58000); if (img.close) img.close(); return { pic: full.t, thumb: small.t, w: String(full.w), h: String(full.h) }
+  }
+  $('photoAdd').onclick = () => $('photoFile').click()
+  $('photoFile').onchange = async () => {
+    const files = [...$('photoFile').files].slice(0, 10); $('photoFile').value = ''; if (!files.length) return
+    wall.sending = files.length; drawWall(); let n = 0, bad = ''
+    for (const f of files) { try { const p = await shrink(f); wall.sending--; await photoCall('add', p); n++ } catch (e) { wall.sending = Math.max(0, wall.sending - (bad ? 0 : 1)); bad = e.message } }
+    wall.sending = 0; drawWall(); if (bad) toast(bad, true); else { toast(n === 1 ? 'Your photo’s up' : `${n} photos are up`); Sparks.burstAt($('photoAdd'), { n: 50 }) }
+  }
+  let shown = -1
+  async function showPhoto(i) {
+    const x = wall.list[i]; if (!x) return
+    shown = i; const v = $('photoView'), im = $('photoBig'), first1 = v.hidden; im.src = 'data:image/jpeg;base64,' + x.thumb; im.alt = `Photo from ${x.mine ? 'you' : x.by}`; im.width = x.w; im.height = x.h
+    $('photoBy').textContent = `${x.mine ? 'You' : x.by}, ${ago(new Date(x.at).toISOString())}`; $('photoPrev').disabled = !i; $('photoNext').disabled = i >= wall.list.length - 1
+    $('photoActs').replaceChildren(...(x.mine || state.me.is_host ? [twice('Take down', 'Tap again to take it down', async () => { try { await photoCall('remove', { id: x.id }); closePhoto(); toast('Photo taken down') } catch (e) { toast(e.message, true) } })] : []))
+    v.hidden = false; document.body.classList.add('viewing'); if (first1) $('photoClose').focus({ preventScroll: true })
+    try { if (!x.pic) x.pic = (await photoCall('get', { id: x.id })).pic; if (shown === i && !v.hidden && x.pic) { im.src = 'data:image/jpeg;base64,' + x.pic; const a = el('a', '', 'Save photo'); a.href = im.src; a.download = `new-year-${x.by.toLowerCase().replace(/[^a-z]/g, '')}-${i + 1}.jpg`; $('photoActs').prepend(a) } } catch (e) { if (shown === i) toast(e.message, true) }
+  }
+  function closePhoto() { $('photoView').hidden = true; document.body.classList.remove('viewing'); const b = $('photoWall').querySelectorAll('.hang:not(.wait)')[0]; if (b) $('photoAdd').focus({ preventScroll: true }); shown = -1 }
+  $('photoClose').onclick = closePhoto; $('photoPrev').onclick = () => showPhoto(shown - 1); $('photoNext').onclick = () => showPhoto(shown + 1)
+  $('photoView').addEventListener('keydown', e => { if (e.key === 'Escape') closePhoto(); if (e.key === 'ArrowLeft') showPhoto(shown - 1); if (e.key === 'ArrowRight') showPhoto(shown + 1) })
+  { let x0 = null; $('photoView').addEventListener('pointerdown', e => { x0 = e.clientX }); $('photoView').addEventListener('pointerup', e => { if (x0 == null) return; const d = e.clientX - x0; x0 = null; if (Math.abs(d) > 60) showPhoto(shown + (d < 0 ? 1 : -1)) }) }
+
   // Each sentence the hosts write becomes one rule, with a picture picked from its words
   const ICONS = {
     bottle: 'M10 2h4v4.2c0 .9.5 1.5 1.2 2.3.8.9 1.3 1.8 1.3 3V20a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2v-8.500c0-1.200.5-2.100 1.300-3 .7-.8 1.200-1.400 1.200-2.300V2Zm-.5 11v4h5v-4h-5Z',
@@ -377,7 +519,7 @@
   }
   function renderRules(info) {
     const rules = (info || []).map(infoText).flatMap(t => String(t).match(/[^.!?]+[.!?]*/g) || []).map(t => t.trim().replace(/\.$/, '')).filter(Boolean)
-    $('rules').hidden = !rules.length
+    $('rules').hidden = !rules.length || phase() === 'after'
     $('infoList').replaceChildren(...rules.map(t => {
       const li = el('li'), key = /^no\b|don.t|not allowed/i.test(t) ? 'no' : /byo|drink|bottle/i.test(t) ? 'bottle' : /snack|food|plate|share/i.test(t) ? 'snack' : 'star'
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
@@ -389,7 +531,7 @@
   // Everyone on the list and where they're at, for every guest to see
   const GROUPS = [['yes', 'Going'], ['maybe', 'Maybe'], ['no', 'Can’t make it'], ['pending', 'Yet to reply']]
   function renderPeople() {
-    $('guestList').hidden = !state.everyone; if (!state.everyone) return
+    if (!state.everyone) return
     const s = state, all = s.everyone, by = k => all.filter(p => p.status === k), n = s.counts, bits = []
     if (n.heads) bits.push(`${n.heads} going`)
     if (n.maybe) bits.push(`${n.maybe} maybe`)
@@ -407,13 +549,16 @@
 
   const songsOf = t => String(t || '').split(' • ').map(x => x.trim()).filter(Boolean)
   function renderFood() {
-    const me = state.me, rows = state.crowd.filter(c => c.snack && !c.me).map(c => ({ who: first(c.name), what: c.snack }))
-    if (me.snack && me.status !== 'no') rows.unshift({ who: 'You', what: me.snack, mine: true })
+    const me = state.me, rows = state.crowd.filter(c => c.snack && !c.me).map(c => ({ who: first(c.name), what: picks(c.snack).join(', ') }))
+    if (me.snack && me.status !== 'no') rows.unshift({ who: 'You', what: picks(me.snack).join(', '), mine: true })
+    const d = dietLine(); $('dietNote').textContent = d ? `Allergies and diets to keep in mind: ${d}.` : ''; $('dietNote').hidden = !d
+    $('dietChange').hidden = !coming(); $('dietChange').textContent = me.diet == null ? 'Tell us about allergies' : 'Change my allergies'
     fillList($('foodList'), rows)
     if (!rows.length) $('foodList').append(el('li', 'none', 'Nobody has picked their food yet.'))
     $('foodAdd').textContent = me.snack ? 'Change what you’re bringing' : 'Pick what you’re bringing'
     $('foodAdd').hidden = !coming()
   }
+  const dietLine = () => (state.diets || []).map(x => `${x.n} ${x.t.toLowerCase()}`).join(', ')
   // Eras and genres are counted up; songs are listed one by one
   function tally(songs, mine) {
     const count = {}, list = []
@@ -433,6 +578,8 @@
 
   // ——— the questions after the intro ———
   const FOOD = ['Ham and cheese sandwiches', 'Sausage rolls', 'Pizzas', 'Chicken nibbles', 'Mini pies', 'Cheerios and sauce', 'Sliders', 'Dumplings', 'Sushi', 'Mini quiches', 'Wraps', 'Pasta salad', 'Potato salad', 'Cob loaf', 'Garlic bread', 'Cheese board', 'Pavlova']
+  const DIETS = ['Vegetarian', 'Vegan', 'Gluten free', 'Dairy free', 'Halal', 'No pork', 'Nut allergy', 'Egg allergy', 'Shellfish allergy', 'Fish allergy', 'Sesame allergy']
+  const dishesFor = plus => Math.min(8, Math.floor((plus + 3) / 3))   // one for every three people
   const ERAS = ['60s', '70s', '80s', '90s', '2000s', '2010s', 'Out right now']
   const GENRES = ['Kiwi classics', 'Drum and bass', 'House', 'Disco', 'Pop', 'Hip hop', 'R&B', 'Rock', 'Indie', 'Pop punk', 'Soul and funk', 'Reggae and dub', 'Garage', 'Techno', 'Trance', 'Afrobeats', 'Latin', 'Country', 'K-pop', 'Metal', 'Musicals', 'Guilty pleasures']
   const VIBES = new Set([...ERAS, ...GENRES])
@@ -449,23 +596,25 @@
   // Nibbles don't count as food. The database applies the same test, so keep the two word lists matching.
   const words = t => new Set(t.split(' '))
   const DIPS = words('chip chips crisps crisp dip dips hummus salsa guac guacamole tzatziki doritos bluebird pringles eta twisties cheezels corn tortilla')
-  const NIBBLES = words('popcorn nuts nut peanuts cashews almonds pretzels pretzel crackers cracker lollies lolly candy sweets chocolate chocolates gum snack snacks nibbles ice beer beers wine wines cider rtd rtds vodka gin rum whiskey tequila drink drinks alcohol booze soda coke water juice myself me vibes nothing none nada idk tbc tba dunno unsure something anything whatever food stuff surprise no yes maybe na')
+  const NIBBLES = words('popcorn nuts nut peanuts cashews almonds pretzels pretzel crackers cracker lollies lolly candy sweets chocolate chocolates gum snack snacks nibbles ice beer beers wine wines cider rtd rtds vodka gin rum whiskey tequila drink drinks alcohol booze soda coke water juice myself me vibes nothing none nada idk tbc tba dunno unsure something anything whatever food stuff surprise no yes maybe na napkin napkins plate plates cup cups cutlery straws sauce sauces gravy ketchup mayo butter lemon lemons limes jelly jello shots spirits champagne prosecco bubbles lemonade mixers mixer mum mums dad boyfriend girlfriend partner husband wife friend friends dog cat mate mates money cash love hugs laughs appetite personality presence smile gift present speaker games cards later test asdf asdfgh lol haha hungry')
   const FLAVOURS = words('potato kumara onion kiwi french sour cream cheese cheesy cheddar spinach beetroot garlic chilli sweet salt salted sea vinegar chicken ready lightly mexican chives chive herb herbs avocado bean beans lime reduced')
   const FILLERS = words('a an the some and with of or my our for in to more just few lot lots bit big bag bags pack packs packet packets bowl bowls box boxes homemade nice good plain mixed assorted i will ill bring bringing get probably')
   function foodProblem(t) {
     const all = (String(t).toLowerCase().replace(/[’']/g, '').match(/\p{L}+/gu) || []).filter(w => !FILLERS.has(w))
     if (all.join('').length < 3) return 'Tell us what food you’re bringing.'
     const dippy = all.some(w => DIPS.has(w))
-    return all.some(w => !DIPS.has(w) && !NIBBLES.has(w) && !(dippy && FLAVOURS.has(w))) ? '' : 'That’s a nibble. Pick something that fills people up, like sandwiches or sausage rolls.'
+    return all.some(w => !DIPS.has(w) && !NIBBLES.has(w) && !(dippy && FLAVOURS.has(w))) ? '' : 'That won’t fill people up. Pick something like sandwiches or sausage rolls.'
   }
 
   const coming = () => state.me.status === 'yes' || state.me.status === 'maybe'
   // What this person still has to answer. Nobody who might come gets past without food and a song.
   function stillNeeded() {
     const me = state.me, set = state.event.settings, list = []
-    if (!me.is_host && me.status === 'pending') { list.push('rsvp'); if (set.plus_ones) list.push('plus') }
-    if (me.status === 'no') return []
-    if (set.ask_food && !me.snack) list.push('food')
+    if (phase() !== 'before' || me.status === 'no') return []
+    if (!me.is_host && me.status === 'pending') list.push('rsvp')
+    if (!me.is_host && !me.plus_asked && set.plus_ones) list.push('plus')
+    if (set.ask_food && (!me.snack || (me.food_state !== 'set' && picks(me.snack).length < dishesFor(me.plus_count)))) list.push('food')
+    if (set.ask_diet && me.diet == null) list.push('diet')
     if (set.ask_music && !songsOf(me.song).length) list.push('song')
     if (list.length && !me.has_pin && !me.is_host) list.push('pin')
     return list
@@ -475,8 +624,7 @@
     if (!list.length) return Promise.resolve()
     const me = state.me
     steps = list; at = 0; editingStep = !!edit; leaving = false
-    pick = { status: me.status, plus: me.plus_count, names: (me.plus_names || '').split(',').map(x => x.trim()), pin: '', tab: 'Eras', food: me.snack || '', other: '', songs: songsOf(me.song), song: '' }
-    if (pick.food && !FOOD.includes(pick.food)) { pick.other = pick.food; pick.food = '' }
+    pick = { status: me.status, plus: me.plus_count, names: (me.plus_names || '').split(',').map(x => x.trim()), pin: '', tab: 'Eras', foods: picks(me.snack), other: '', diet: picks(me.diet).filter(x => DIETS.includes(x)), dietMore: picks(me.diet).filter(x => !DIETS.includes(x)).join(', '), dietNone: me.diet === '', songs: songsOf(me.song), song: '' }
     cameFrom = edit ? scrollY : 0; document.body.classList.add('asking'); $('steps').hidden = false; scrollTo(0, 0)
     drawStep(); requestAnimationFrame(() => { $('steps').classList.add('up'); runScene() })
     return new Promise(r => { stepsDone = r })
@@ -515,13 +663,32 @@
       more.onclick = () => { if (!state.event.settings.plus_ones && pick.plus >= me.plus_count) return fail('The hosts aren’t taking more plus-ones right now.'); pick.plus++; redraw() }
       bar.append(less, out, more); main.append(bar, names); redraw()
     } else if (key === 'food') {
-      $('stepQ').textContent = 'What food are you bringing?'; hint.textContent = (me.plus_count ? `There are ${me.plus_count + 1} of you, so bring plenty.` : 'Something filling to share.') + ' Chips and dip don’t count.'
-      const taken = {}; for (const c of state.crowd) if (c.snack && !c.me) taken[c.snack.toLowerCase()] = first(c.name)
-      const row = el('div', 'opts'), lab = el('label', 'field'), box = el('input'); box.id = 'stepFood'; box.maxLength = 60; box.autocomplete = 'off'; box.enterKeyHint = 'next'; box.value = pick.other; box.placeholder = 'e.g. Lasagne'
-      const mark = () => [...row.children].forEach((b, i) => b.setAttribute('aria-pressed', String(FOOD[i] === pick.food)))
-      FOOD.forEach(t => row.append(option(t, pick.food === t, () => { pick.food = t; pick.other = box.value = ''; fail(''); mark() }, taken[t.toLowerCase()] && `${taken[t.toLowerCase()]} has this`)))
-      box.oninput = () => { pick.other = box.value; if (box.value.trim()) { pick.food = ''; mark() } fail('') }
-      lab.append(el('span', '', 'Or something else'), box); main.append(row, lab)
+      const need = dishesFor(me.plus_count), many = need > 1, d = dietLine()
+      $('stepQ').textContent = 'What food are you bringing?'
+      hint.textContent = (me.food_state === 'redo' ? 'The hosts asked you to pick something else. ' : '') + (many ? `There are ${me.plus_count + 1} of you, so pick ${need} dishes.` : me.plus_count ? `There are ${me.plus_count + 1} of you, so bring plenty.` : 'Something filling to share.') + ' Chips and dip don’t count.' + (d ? ` Coming: ${d}.` : '')
+      const taken = {}; for (const c of state.crowd) if (!c.me) for (const t of picks(c.snack)) taken[t.toLowerCase()] = first(c.name)
+      if (!many && pick.foods.length && !FOOD.includes(pick.foods[0])) { pick.other = pick.foods.join(' and '); pick.foods = [] }
+      const mine = el('div', 'opts picked'), row = el('div', 'opts'), lab = el('div', 'field'), cap = el('label', '', many ? 'Or add your own' : 'Or something else'), line = el('div', 'inline'), box = el('input'), add = el('button', '', 'Add')
+      cap.htmlFor = box.id = 'stepFood'; box.maxLength = 60; box.autocomplete = 'off'; box.enterKeyHint = 'next'; box.value = pick.other; box.placeholder = 'e.g. Lasagne'; add.type = 'button'; add.hidden = !many
+      const own = () => pick.foods.filter(t => !FOOD.includes(t)), drop = t => { pick.foods = pick.foods.filter(x => x !== t) }
+      const mark = () => {
+        [...row.children].forEach((b, i) => b.setAttribute('aria-pressed', String(pick.foods.includes(FOOD[i]))))
+        mine.hidden = !many || !own().length; mine.replaceChildren(...own().map(t => { const b = option(t, true, () => { drop(t); fail(''); mark() }); b.setAttribute('aria-label', `Remove ${t}`); return b }))
+        if (many) next.textContent = pick.foods.length < need ? `${pick.foods.length} of ${need} picked` : editingStep ? 'Save' : at === steps.length - 1 ? 'Done' : 'Continue'
+      }
+      FOOD.forEach(t => row.append(option(t, false, () => { fail(''); if (pick.foods.includes(t)) drop(t); else if (!many) { pick.foods = [t]; pick.other = box.value = '' } else if (pick.foods.length >= 8) return fail('That’s plenty. Take one off to swap it.'); else pick.foods.push(t); mark() }, taken[t.toLowerCase()] && `${taken[t.toLowerCase()]} has this`)))
+      // turns whatever is typed into a dish; false if it isn't one
+      pick.putFood = () => { const t = box.value.replace(/•/g, ' ').replace(/\s+/g, ' ').trim(); if (!t) return true; const bad = foodProblem(t); if (bad) { fail(bad); box.focus(); box.scrollIntoView({ block: 'center' }); return false } if (!many) pick.foods = [t]; else { if (!pick.foods.some(x => x.toLowerCase() === t.toLowerCase())) pick.foods.push(t); box.value = pick.other = '' } fail(''); mark(); return true }
+      add.onclick = () => { if (pick.putFood()) box.focus() }; box.addEventListener('keydown', e => { if (many && e.key === 'Enter' && box.value.trim()) { e.preventDefault(); pick.putFood() } })
+      box.oninput = () => { pick.other = box.value; if (!many) { pick.foods = []; mark() } fail('') }
+      line.append(box, add); lab.append(cap, line); main.append(mine, row, lab); mark()
+    } else if (key === 'diet') {
+      $('stepQ').textContent = 'Any allergies or diets?'; hint.textContent = `${me.plus_count ? 'For you and the people you’re bringing.' : 'So nobody gets caught out.'} The hosts see your name. Other guests only see the diet, not who.`
+      const row = el('div', 'opts'), lab = el('label', 'field'), box = el('input'), none = option('None', pick.dietNone, () => { pick.dietNone = true; pick.diet = []; pick.dietMore = box.value = ''; fail(''); mark() })
+      const mark = () => { none.setAttribute('aria-pressed', String(pick.dietNone)); [...row.children].slice(1).forEach((b, i) => b.setAttribute('aria-pressed', String(pick.diet.includes(DIETS[i])))) }
+      row.append(none, ...DIETS.map(t => option(t, false, () => { pick.dietNone = false; pick.diet = pick.diet.includes(t) ? pick.diet.filter(x => x !== t) : [...pick.diet, t]; fail(''); mark() })))
+      box.id = 'stepDiet'; box.maxLength = 58; box.autocomplete = 'off'; box.placeholder = 'e.g. Kiwifruit'; box.value = pick.dietMore; box.oninput = () => { pick.dietMore = box.value; if (box.value.trim()) pick.dietNone = false; fail(''); mark() }
+      lab.append(el('span', '', 'Anything else? Only the hosts see this.'), box); main.append(row, lab); mark()
     } else if (key === 'song') {
       $('stepQ').textContent = 'What should we play?'; hint.textContent = `Pick up to ${MAX_SONGS}. Mix eras, genres and songs.`
       const mine = el('div', 'opts picked'), tabs = el('div', 'tabs'), list = el('div'), lab = el('div', 'field'), line = el('div', 'inline'), box = el('input'), add = el('button', '', 'Add'), cap = el('label', '', 'Or add your own')
@@ -558,12 +725,16 @@
     let p
     const names = pick.names.slice(0, pick.plus).map(x => x.trim()).filter(Boolean).join(', ')
     if (key === 'rsvp') p = { status: pick.status, plus_count: pick.plus, plus_names: names }
-    else if (key === 'plus') p = { status: state.me.status, plus_count: pick.plus, plus_names: names }
+    else if (key === 'plus') p = { status: state.me.status, plus_count: pick.plus, plus_names: names, plus_done: true }
     else if (key === 'pin') { if (pick.pin.length < (state.me.is_host ? 6 : 4)) return fail(`Use at least ${state.me.is_host ? 6 : 4} numbers.`); p = { pin: pick.pin } }
     else if (key === 'food') {
-      const t = (pick.food || pick.other).trim(); if (!t) return fail('Pick one, or type your own.')
-      const bad = pick.food ? '' : foodProblem(t); if (bad) { fail(bad); $('stepFood').focus(); $('stepFood').scrollIntoView({ block: 'center' }); return }
-      p = { snack: t }
+      const need = dishesFor(state.me.plus_count); if (!pick.putFood()) return
+      if (!pick.foods.length) return fail('Pick one, or type your own.')
+      if (pick.foods.length < need) return fail(`Pick ${need - pick.foods.length} more. There are ${state.me.plus_count + 1} of you.`)
+      p = { snack: pick.foods.join(' • ') }
+    } else if (key === 'diet') {
+      const more = pick.dietMore.replace(/•/g, ' ').trim(); if (!pick.dietNone && !pick.diet.length && !more) return fail('Pick any that apply, or None.')
+      p = { diet: [...pick.diet, more].filter(Boolean).join(' • ') }
     } else {
       if (!pick.put()) return
       if (!pick.songs.length) return fail('Pick at least one.')
@@ -574,6 +745,8 @@
     next.disabled = false; $('stepForm').classList.remove('busy'); if (!ok) return
     if (key === 'rsvp' && pick.status === 'no') { steps = ['rsvp']; toast('Thanks for letting us know.'); return closeSteps() }
     if (key === 'rsvp' && pick.status === 'yes' && !wasIn) Sparks.burst(innerWidth / 2, innerHeight * .22, { n: 90 })
+    // more people means more dishes
+    if (key === 'plus' && state.event.settings.ask_food && phase() === 'before' && picks(state.me.snack).length < dishesFor(state.me.plus_count) && !steps.includes('food')) { steps = [...steps, 'food']; editingStep = false }
     if (at < steps.length - 1) { at++; drawStep(); return }
     finish(key)
   }
@@ -581,12 +754,16 @@
     const edit = editingStep; await closeSteps()
     toast(edit ? (key === 'pin' ? 'PIN saved. Sign in with it any time.' : 'Saved') : state.me.is_host ? 'All set' : state.me.status === 'yes' ? 'You’re on the list. Your light’s on outside.' : 'Saved. Update us when you know.')
     if (!edit && state.me.status === 'yes') Sparks.burst(innerWidth / 2, innerHeight * .45, { n: 110, speed: 6 })
+    // new guests get shown where to park, once
+    if (!edit && !state.me.is_host && coming() && !store.get('nyePark_' + code)) { store.set('nyePark_' + code, '1'); await wait(2000); if (scene && !scene.view.still && scrollY < 60 && $('steps').hidden && $('intro').hidden) openTour() }
   }
   $('stepForm').addEventListener('submit', e => { e.preventDefault(); if (steps[at] !== 'rsvp') go() })
   $('stepBack').onclick = () => { if (editingStep) return closeSteps(); if (at) { at--; drawStep() } }
   $('stepLater').onclick = () => { if (steps[at] === 'pin') return finish('pin'); store.set('nyeLater_' + code, '1'); closeSteps() }
   $('foodAdd').onclick = () => openSteps(['food'], true)
   $('songAdd').onclick = () => openSteps(['song'], true)
+  $('dietChange').onclick = () => openSteps(['diet'], true)
+  $('plansChange').onclick = () => openSteps(['rsvp'], true)
   $('plusChange').onclick = () => openSteps(['plus'], true)
   $('pinSet').onclick = () => openSteps(['pin'], true)
   $('linkCopy').onclick = async () => toast(await copy(link(code)) ? 'Your link is copied' : 'Couldn’t copy. Try again.')
@@ -618,23 +795,26 @@
   const replyLabel = { pending: 'No reply', yes: 'Coming', maybe: 'Maybe', no: 'Can’t come' }
   let hostTab = 'guests', filter = 'all'
   const hasFood = x => x.snack || !(x.status === 'yes' || x.status === 'maybe')
-  const FILTERS = [['all', 'Everyone', () => true], ['yes', 'Coming', x => x.status === 'yes'], ['maybe', 'Maybe', x => x.status === 'maybe'], ['pending', 'No reply', x => x.status === 'pending'], ['no', 'Can’t come', x => x.status === 'no'], ['nofood', 'No food picked', x => !hasFood(x)]]
-  const SWITCHES = [['replies_open', 'Replies are open', 'Guests can say whether they’re coming. Turn off to lock in numbers.'], ['plus_ones', 'Plus-ones are open', 'Guests can add as many people as they like. Turn off to stop new ones.'], ['ask_food', 'Guests must pick food', 'They choose before they see the invite.'], ['ask_music', 'Guests must pick music', 'They choose before they see the invite.'], ['list_open', 'Guests see everyone’s replies', 'Turn off and only hosts see the guest list.']]
+  const FILTERS = [['all', 'Everyone', () => true], ['yes', 'Coming', x => x.status === 'yes'], ['maybe', 'Maybe', x => x.status === 'maybe'], ['pending', 'No reply', x => x.status === 'pending'], ['no', 'Can’t come', x => x.status === 'no'], ['nofood', 'No food picked', x => !hasFood(x)], ['check', 'Food to check', x => x.food_state === 'check']]
+  const SWITCHES = [['replies_open', 'Replies are open', 'Guests can say whether they’re coming. Turn off to lock in numbers.'], ['plus_ones', 'Plus-ones are open', 'Guests can add as many people as they like. Turn off to stop new ones.'], ['ask_food', 'Guests must pick food', 'They choose before they see the invite.'], ['ask_diet', 'Guests are asked about allergies', 'They answer before they see the invite.'], ['ask_music', 'Guests must pick music', 'They choose before they see the invite.'], ['list_open', 'Guests see everyone’s replies', 'Turn off and only hosts see the guest list.']]
   function renderHost() {
     const s = state, g = s.guests || [], k = s.counts, set = s.event.settings
     const st = $('stats'); st.replaceChildren()
     const stat = (n, label, cls) => { const d = el('div', 'stat ' + (cls || '')); d.append(el('b', '', n), el('span', '', label)); st.append(d) }
-    stat(k.heads, 'Coming', 'going'); stat(k.maybe, 'Maybe'); stat(k.pending, 'No reply'); stat(g.filter(x => x.snack && x.status !== 'no').length, 'Dishes')
+    stat(k.heads, 'Coming', 'going'); stat(k.maybe, 'Maybe'); stat(k.pending, 'No reply'); stat(g.filter(x => x.status !== 'no').reduce((n, x) => n + picks(x.snack).length, 0), 'Dishes')
     const guests = g.filter(x => !x.is_host), opened = guests.filter(x => x.opened_at).length, plus = g.filter(x => x.status === 'yes').reduce((n, x) => n + x.plus_count, 0)
     st.append(el('p', 'wide', `Coming includes ${plus} plus-one${plus === 1 ? '' : 's'}. ${opened} of ${guests.length} guests have opened their invite.`))
     for (const b of $('hostTabs').children) { const on = b.dataset.tab === hostTab; b.setAttribute('aria-pressed', String(on)); $('tab-' + b.dataset.tab).hidden = !on }
+    const look = g.filter(x => x.food_state === 'check' && x.snack && x.status !== 'no'); $('hostTabs').children[1].textContent = look.length ? `Food and music (${look.length})` : 'Food and music'
+    renderChecks(look, g)
 
     $('guestFilter').replaceChildren(...FILTERS.map(([key, label, test]) => { const n = g.filter(test).length; if (!n && key !== 'all' && key !== filter) return null; const b = option(`${label} ${n}`, filter === key, () => { filter = key; editing = null; renderHost() }); return b }).filter(Boolean))
     if (!editing && !typing($('guestRows'))) renderRows()
 
     const eaters = g.filter(x => x.snack && x.status !== 'no'), dishes = {}
-    for (const x of eaters) { const key = x.snack.toLowerCase(); (dishes[key] = dishes[key] || { what: x.snack, who: [] }).who.push(first(x.name)) }
-    $('hostFoodQ').textContent = `${eaters.length} ${eaters.length === 1 ? 'dish' : 'dishes'} for ${k.heads} ${k.heads === 1 ? 'person' : 'people'}`
+    for (const x of eaters) for (const t of picks(x.snack)) { const key = t.toLowerCase(); (dishes[key] = dishes[key] || { what: t, who: [] }).who.push(first(x.name)) }
+    const nd = eaters.reduce((n, x) => n + picks(x.snack).length, 0)
+    $('hostFoodQ').textContent = `${nd} ${nd === 1 ? 'dish' : 'dishes'} for ${k.heads} ${k.heads === 1 ? 'person' : 'people'}`
     $('hostFood').replaceChildren(...Object.values(dishes).sort((a, b) => b.who.length - a.who.length).map(d => { const li = el('li'); li.append(el('span', 'what', d.what), el('span', d.who.length > 1 ? 'who twice' : 'who', listNames(d.who))); return li }))
     if (!eaters.length) $('hostFood').append(el('li', 'none', 'Nobody has picked food yet.'))
     const none = g.filter(x => !hasFood(x)).map(x => first(x.name)); $('hostFoodMissing').textContent = none.length ? `Still to pick: ${listNames(none)}.` : ''
@@ -653,11 +833,25 @@
     if (!detailsDirty) {
       const ev = s.event
       $('fAddress').value = ev.address; $('fStart').value = hhmm(ev.starts_at); $('fFine').value = fineText()
+      for (const [id, k] of [['fFind', 'house'], ['fBays', 'bays'], ['fStreet', 'street'], ['fDoor', 'door']]) $(id).value = places()[k][1]
+      $('fStreetName').value = ev.settings.street_name || ''; $('fThanks').value = ev.settings.thanks || `Thanks for seeing in ${nextYear()} with us.`
       const rows = $('infoRows'), info = (ev.info || []).map(infoText).slice(0, 6); while (info.length < 6) info.push('')
-      rows.replaceChildren(...info.map((v, i) => { const b = el('input'); b.maxLength = 160; b.value = v; b.setAttribute('aria-label', `Rule ${i + 1}`); if (!v) b.placeholder = 'e.g. Park on the street'; return b }))
+      rows.replaceChildren(...info.map((v, i) => { const b = el('input'); b.maxLength = 160; b.value = v; b.setAttribute('aria-label', `Rule ${i + 1}`); if (!v) b.placeholder = 'e.g. Shoes off inside'; return b }))
     }
   }
 
+  // Food people typed themselves, waiting for a host to look at it, and who can't eat what
+  function renderChecks(look, g) {
+    $('checkBlock').hidden = !look.length
+    $('checkList').replaceChildren(...look.map(x => {
+      const li = el('li'), t = el('div', 'dish'), row = el('div', 'btns'), yes = el('button', '', 'Looks good'); yes.type = 'button'; t.append(el('b', '', picks(x.snack).join(', ')), el('span', '', x.plus_count ? `${first(x.name)} and ${x.plus_count} more` : first(x.name)))
+      yes.onclick = async () => { if (await save('host_update', { id: x.id, food_ok: 'true' }, yes)) toast(`${first(x.name)}’s food is approved`) }
+      row.append(yes, twice('Ask for something else', 'Tap again to clear it', async b => { if (await save('host_update', { id: x.id, food_redo: 'true' }, b)) toast(`${first(x.name)} will be asked to pick again`) })); li.append(t, row); return li
+    }))
+    const fed = g.filter(x => x.diet && x.status !== 'no'), quiet = g.filter(x => x.diet == null && (x.status === 'yes' || x.status === 'maybe'))
+    fillList($('hostDiet'), fed.map(x => ({ who: first(x.name), what: picks(x.diet).join(', ') }))); if (!fed.length) $('hostDiet').append(el('li', 'none', 'Nothing to cook around so far.'))
+    $('hostDietMissing').textContent = quiet.length ? `Not answered yet: ${listNames(quiet.map(x => first(x.name)))}.` : ''
+  }
   function guestRow(x) {
     const li = el('li', 'guest'), mine = x.id === state.me.id
     const top = el('div', 'g-top')
@@ -667,7 +861,8 @@
     li.append(top)
     const lines = []
     if (x.plus_count) lines.push(`Bringing ${x.plus_count}${x.plus_names ? ': ' + x.plus_names : ''}`)
-    if (x.snack) lines.push('Food: ' + x.snack)
+    if (x.snack) lines.push('Food: ' + picks(x.snack).join(', ') + (x.food_state === 'check' ? ' (to check)' : ''))
+    if (x.diet) lines.push('Allergies and diets: ' + picks(x.diet).join(', '))
     if (x.song) lines.push('Music: ' + songsOf(x.song).map(t => t.split(' – ')[0]).join(', '))
     if (x.note) lines.push('Intro line: ' + x.note)
     const m = el('p', 'g-meta'); lines.forEach(t => m.append(t, el('br')))
@@ -698,18 +893,19 @@
     b.onclick = () => { if (armed) { clearTimeout(armed); armed = 0; run(b); return } b.textContent = sure; armed = setTimeout(() => { armed = 0; b.textContent = label }, 4000) }
     return b
   }
+  const dots = t => t.split(';').map(v => v.trim()).filter(Boolean).join(' • ')
   function editPanel(x) {
     const f = el('div', 'g-edit'), mine = x.id === state.me.id, who = first(x.name)
     const lab = (text, input, cls) => { const l = el('label', cls || ''); l.append(el('span', '', text), input); return l }
     const text = (v, max, ph) => { const b = el('input'); b.value = v || ''; b.maxLength = max; b.autocomplete = 'off'; if (ph) b.placeholder = ph; return b }
     const reply = select(Object.entries(replyLabel), x.status), plus = text(String(x.plus_count), 2); plus.type = 'number'; plus.min = 0; plus.max = 99; plus.inputMode = 'numeric'
-    const nm = text(x.name, 30), names = text(x.plus_names, 400), food = text(x.snack, 60), music = text(songsOf(x.song).join('; '), 490), note = text(x.note, 140, 'e.g. You’re on speaker duty.')
-    f.append(lab('Name', nm), lab('Reply', reply), lab('People they’re bringing', plus), lab('Their names', names), lab('Food', food, 'full'), lab('Music. Put a semicolon between picks.', music, 'full'), lab('Personal line in their intro', note, 'full'))
+    const nm = text(x.name, 30), names = text(x.plus_names, 400), food = text(picks(x.snack).join('; '), 490), diet = text(picks(x.diet).join('; '), 390), music = text(songsOf(x.song).join('; '), 490), note = text(x.note, 140, 'e.g. You’re on speaker duty.')
+    f.append(lab('Name', nm), lab('Reply', reply), lab('People they’re bringing', plus), lab('Their names', names), lab('Food. Put a semicolon between dishes.', food, 'full'), lab('Allergies and diets', diet, 'full'), lab('Music. Put a semicolon between picks.', music, 'full'), lab('Personal line in their intro', note, 'full'))
     const chk = el('label', 'check full'), cb = el('input'); cb.type = 'checkbox'; cb.checked = x.is_host; cb.disabled = mine
     chk.append(cb, document.createTextNode('Co-host (sees these host tools)')); f.append(chk)
     const done = (ok, msg) => { if (ok) { editing = null; renderHost(); toast(msg) } }
     const sv = el('button', 'save', 'Save'); sv.type = 'button'
-    sv.onclick = async () => done(await save('host_update', { id: x.id, name: nm.value, status: reply.value, plus_count: String(Math.min(99, Math.max(0, parseInt(plus.value, 10) || 0))), plus_names: names.value, snack: food.value, song: music.value.split(';').map(t => t.trim()).filter(Boolean).join(' • '), note: note.value, is_host: cb.checked ? 'true' : 'false' }, sv), `Saved ${first(nm.value) || 'guest'}`)
+    sv.onclick = async () => done(await save('host_update', { id: x.id, name: nm.value, status: reply.value, plus_count: String(Math.min(99, Math.max(0, parseInt(plus.value, 10) || 0))), plus_names: names.value, snack: dots(food.value), ...(diet.value.trim() || x.diet != null ? { diet: dots(diet.value) } : {}), song: music.value.split(';').map(t => t.trim()).filter(Boolean).join(' • '), note: note.value, is_host: cb.checked ? 'true' : 'false' }, sv), `Saved ${first(nm.value) || 'guest'}`)
     const more = el('div', 'row full')
     more.append(sv)
     if (!x.is_host) more.append(twice('Ask them again', 'Tap again to clear their answers', async b => done(await save('host_update', { id: x.id, ask_again: 'true' }, b), `${who} will be asked again next time they open it`)))
@@ -732,9 +928,9 @@
   // ——— countdown + midnight ———
   function tick() {
     if (!state) return
-    const now = Date.now() + offset
-    const start = Date.parse(state.event.starts_at), mid = Date.parse(state.event.midnight)
-    $('countdown').replaceChildren(...(now < start ? [el('b', '', dur(start - now)), ' to go'] : now < mid ? ['Midnight in ', el('b', '', dur(mid - now))] : [el('b', '', 'Happy New Year')]))
+    const now = nowMs(), start = Date.parse(state.event.starts_at), mid = Date.parse(state.event.midnight), ph = phase()
+    $('countdown').replaceChildren(...(ph === 'before' ? [el('b', '', dur(Math.max(0, start - now))), ' to go'] : ph === 'night' ? ['Midnight in ', el('b', '', dur(Math.max(0, mid - now)))] : []))
+    if (laid && ph !== laid) render()
     const mode = now < mid ? 'before' : 'after'
     if (mode === 'after' && now - mid < 12 * 3600e3 && scene) scene.celebrate()
     if (partyMode === 'before' && mode === 'after') { Sparks.finale(); if (scene) scene.celebrate(); setTimeout(refresh, 1500) }
@@ -776,6 +972,9 @@
   // ——— events: host ———
   $('hostOpen').onclick = () => { view = 'host'; history.replaceState(null, '', location.pathname + location.search + '#host'); render(); scrollTo(0, 0); $('hostTitle').focus({ preventScroll: true }) }
   $('hostClose').onclick = () => { view = 'invite'; history.replaceState(null, '', location.pathname + location.search); render(); scrollTo(0, 0); $('heroTitle').focus({ preventScroll: true }) }
+  const look = k => { peek = k; view = 'invite'; wall.drawn = false; history.replaceState(null, '', location.pathname + location.search); render(); tick(); scrollTo(0, 0); loadPhotos() }
+  $('peekNight').onclick = () => look('night'); $('peekAfter').onclick = () => look('after')
+  $('peekEnd').onclick = () => { peek = ''; view = 'host'; hostTab = 'party'; render(); tick(); scrollTo(0, 0) }
   $('copyAll').onclick = async () => {
     const text = (state.guests || []).filter(x => !x.is_host).map(x => `${x.name}: ${link(x.code)}`).join('\n')
     toast(await copy(text) ? 'All guest links copied' : 'Couldn’t copy. Try again.')
@@ -788,7 +987,7 @@
     copied(['New Year’s Eve reminder.', quiet.length ? `Still waiting to hear if you’re coming: ${listNames(quiet)}.` : '', hungry.length ? `Still to pick food: ${listNames(hungry)}.` : '', `Open the invite link we sent you, or sign in with your name and PIN at ${location.origin + location.pathname}`].filter(Boolean).join('\n'), 'Reminder copied. Paste it in the group chat.')
   }
   $('copyList').onclick = () => {
-    const g = state.guests || [], line = x => `${x.name}${x.plus_count ? ` +${x.plus_count}` : ''}${x.plus_names ? ` (${x.plus_names})` : ''}${x.snack && x.status !== 'no' ? `, ${x.snack}` : ''}`
+    const g = state.guests || [], line = x => `${x.name}${x.plus_count ? ` +${x.plus_count}` : ''}${x.plus_names ? ` (${x.plus_names})` : ''}${x.snack && x.status !== 'no' ? `, ${picks(x.snack).join(' and ')}` : ''}${x.diet && x.status !== 'no' ? ` [${picks(x.diet).join(', ')}]` : ''}`
     copied(`${state.counts.heads} people coming\n\n` + GROUPS.map(([key, label]) => { const l = g.filter(x => x.status === key); return l.length ? `${label}\n${l.map(line).join('\n')}` : '' }).filter(Boolean).join('\n\n'), 'Guest list copied')
   }
   $('copyMusic').onclick = () => { const m = tally(state.songs.map(x => ({ who: first(x.name), song: x.song }))); if (!m.vibes.length && !m.list.length) return toast('No music requested yet'); copied([...m.vibes.map(([t, w]) => `${t} (${w.length})`), '', ...m.list.map(x => x.what)].join('\n').trim(), 'Music list copied') }
@@ -811,7 +1010,7 @@
     const info = [...document.querySelectorAll('#infoRows input')].map(i => i.value.trim()).filter(Boolean)
     const day = parts(state.event.starts_at, { year: 'numeric', month: '2-digit', day: '2-digit' })
     const t = $('fStart').value || hhmm(state.event.starts_at)
-    const ok = await save('host_event', { address: $('fAddress').value, info, settings: { fine_print: $('fFine').value }, starts_at: `${day.year}-${day.month}-${day.day}T${t}:00+13:00` }, $('detailsForm').querySelector('button'))
+    const ok = await save('host_event', { address: $('fAddress').value, info, settings: { fine_print: $('fFine').value, find_text: $('fFind').value, bays_text: $('fBays').value, street_name: $('fStreetName').value, street_text: $('fStreet').value, door_text: $('fDoor').value, thanks: $('fThanks').value }, starts_at: `${day.year}-${day.month}-${day.day}T${t}:00+13:00` }, $('detailsForm').querySelector('button'))
     if (ok) { detailsDirty = false; renderHost(); toast('Details saved') }
   })
 
@@ -820,7 +1019,7 @@
   let lastW = innerWidth
   addEventListener('resize', () => {
     if (Math.abs(innerWidth - lastW) < 40 || !wrote) return
-    lastW = innerWidth; Sparks.writeName($('nameCanvas'), wrote, true, NAME_MAX).then(runScene)
+    lastW = innerWidth; if (wall.drawn) drawWall(); Sparks.writeName($('nameCanvas'), wrote, true, NAME_MAX).then(runScene)
   })
 
   async function start() {
@@ -833,7 +1032,7 @@
       heroInstant = firstVisit && view === 'invite'
       apply(data)
       tick()
-      if (heroInstant) playIntro(); else if (view === 'invite' && canDraw && !Sparks.reduce) playReturn(); else { loadScene().then(runScene); askWhatsMissing() }
+      if (heroInstant && phase() !== 'after') playIntro(); else if (view === 'invite' && canDraw && !Sparks.reduce) playReturn(); else { loadScene().then(runScene); askWhatsMissing() }
     } catch (e) { showMissing('offline') }
   }
 

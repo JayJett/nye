@@ -17,13 +17,13 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="A row of townhouses at night, one lit up with a party inside">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" href="icon.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="64x64" href="icon-2027-64.png">
+<link rel="apple-touch-icon" href="icon-2027-180.png">
+<link rel="manifest" href="manifest.webmanifest?v=2">
 <link rel="preload" href="fonts/sacramento.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="journey.js?v=3" as="script">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="preload" href="journey.js?v=4" as="script">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div id="scene" aria-hidden="true" hidden><canvas id="house"></canvas></div>
@@ -84,11 +84,14 @@
     <h1 class="to" id="heroTitle" tabindex="-1"><span class="sr-only" id="heroName"></span><span id="heroLine">You’re invited to New Year’s Eve</span></h1>
     <p class="when" id="whenLine"></p>
     <p class="countdown" id="countdown" role="timer" aria-live="off"></p>
-    <a class="place" id="directions" target="_blank" rel="noopener">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a7.2 7.2 0 0 0-7.2 7.2c0 5 5.4 10.6 6.6 11.8.33.33.87.33 1.2 0 1.2-1.2 6.6-6.8 6.6-11.8A7.2 7.2 0 0 0 12 2Zm0 9.9a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>
-      <span class="place-text"><b id="dWhere"></b><span id="dTown"></span></span>
-      <span class="go">Directions</span>
-    </a>
+    <div class="place" id="place">
+      <a id="directions" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a7.2 7.2 0 0 0-7.2 7.2c0 5 5.4 10.6 6.6 11.8.33.33.87.33 1.2 0 1.2-1.2 6.6-6.8 6.6-11.8A7.2 7.2 0 0 0 12 2Zm0 9.9a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4Z"/></svg>
+        <span class="place-text"><b id="dWhere"></b><span id="dTown"></span></span>
+        <span class="go">Directions</span>
+      </a>
+      <button type="button" id="parkOpen" class="park">Where to park</button>
+    </div>
   </header>
 
   <section class="rsvp panel" id="rsvp" aria-labelledby="rsvpQ">
@@ -111,26 +114,38 @@
     <ul id="infoList"></ul>
   </section>
 
+  <section class="block here" id="here" aria-labelledby="hereQ">
+    <h2 class="q big" id="hereQ">Getting here</h2>
+    <p id="hereFind" class="lead"></p>
+    <button type="button" id="hereMap" class="map" aria-label="Look around where to park">
+      <img src="flight/parking.webp?v=1" alt="" width="1200" height="1050" loading="lazy" decoding="async">
+      <span class="sign" id="mapHouse"></span><span class="sign" id="mapBays"></span><span class="sign" id="mapStreet"></span>
+      <span class="look">Look around</span>
+    </button>
+    <ul id="hereList" class="spots"></ul>
+  </section>
+
   <section class="block guests-all" id="guestList" aria-labelledby="crowdQ">
     <h2 class="q big" id="crowdQ">Guest list</h2>
     <p id="crowdNote" class="hint"></p>
     <ul id="crowdList" class="people"></ul>
   </section>
 
-  <section class="block" aria-labelledby="foodQ">
+  <section class="block" id="foodBlock" aria-labelledby="foodQ">
     <h2 class="q big" id="foodQ">What everyone’s bringing</h2>
     <ul id="foodList" class="list"></ul>
-    <button type="button" id="foodAdd" class="ghost"></button>
+    <p id="dietNote" class="diet" hidden></p>
+    <div class="btns"><button type="button" id="foodAdd" class="ghost"></button><button type="button" id="dietChange" class="ghost"></button></div>
   </section>
 
-  <section class="block" aria-labelledby="songQ">
+  <section class="block" id="songBlock" aria-labelledby="songQ">
     <h2 class="q big" id="songQ">Music requests</h2>
     <ul id="vibeList" class="vibes"></ul>
     <ul id="songList" class="list songs"></ul>
     <button type="button" id="songAdd" class="ghost"></button>
   </section>
 
-  <section class="block">
+  <section class="block" id="predBlock">
     <form id="predForm">
       <label for="predInput" class="q">What’s your prediction for 2027?</label>
       <p class="hint" id="predHint">Everyone’s predictions stay hidden until midnight.</p>
@@ -143,13 +158,27 @@
     </div>
   </section>
 
-  <section class="block" aria-labelledby="accessQ">
+  <section class="block" id="accessBlock" aria-labelledby="accessQ">
     <h2 class="q big" id="accessQ">Open your invite anywhere</h2>
     <p id="accessText" class="hint"></p>
     <div class="btns"><button type="button" id="pinSet" class="ghost"></button><button type="button" id="linkCopy" class="ghost">Copy my link</button></div>
   </section>
 
-  <footer class="foot">
+  <section class="block" id="plansBlock" aria-labelledby="plansQ" hidden>
+    <h2 class="q big" id="plansQ">Changed your plans?</h2>
+    <p id="plansText" class="hint"></p>
+    <button type="button" id="plansChange" class="ghost"></button>
+  </section>
+
+  <section class="block" id="photoBlock" aria-labelledby="photoQ" hidden>
+    <h2 class="q big" id="photoQ">Photos from the night</h2>
+    <p class="hint">Everyone with an invite can see these.</p>
+    <button type="button" id="photoAdd" class="next">Add photos</button>
+    <input type="file" id="photoFile" accept="image/*" multiple hidden>
+    <div id="photoWall" class="wall"></div>
+  </section>
+
+  <footer class="foot" id="foot">
     <p id="signature" class="signature"></p>
     <div class="foot-links">
       <button type="button" id="replayIntro" class="text-btn">Play intro again</button>
@@ -159,6 +188,30 @@
     <p class="fine" id="finePrint"></p>
   </footer>
 </main>
+
+<div id="tour" class="tour" hidden role="dialog" aria-modal="true" aria-label="Where to park">
+  <div id="tourPad" class="tour-pad" tabindex="0" role="application" aria-label="Map. Drag or use the arrow keys to look around. Use plus and minus to zoom."></div>
+  <div class="tags" aria-hidden="true"><span class="sign pin" id="tagHouse"></span><span class="sign pin" id="tagBays"></span><span class="sign pin" id="tagStreet"></span></div>
+  <button type="button" id="tourDone" class="skip">Done</button>
+  <div class="tour-card" id="tourCard">
+    <div aria-live="polite"><h2 id="tourTitle"></h2><p id="tourText"></p></div>
+    <div class="tabs" id="tourTabs" role="group" aria-label="Go to">
+      <button type="button" data-stop="house">Our place</button><button type="button" data-stop="bays">Visitor</button><button type="button" data-stop="street">Street</button><button type="button" data-stop="route">The walk</button>
+    </div>
+    <p class="tour-hint" id="tourHint">Drag to look around. Pinch to zoom.</p>
+  </div>
+</div>
+
+<div id="photoView" class="photo-view" hidden role="dialog" aria-modal="true" aria-label="Photo" tabindex="-1">
+  <button type="button" id="photoClose" class="skip">Close</button>
+  <img id="photoBig" alt="">
+  <div class="photo-foot">
+    <button type="button" id="photoPrev" class="ghost" aria-label="Newer photo">←</button><p id="photoBy"></p><button type="button" id="photoNext" class="ghost" aria-label="Older photo">→</button>
+    <div id="photoActs" class="photo-acts"></div>
+  </div>
+</div>
+
+<div id="peekBar" class="peek" hidden><span id="peekText"></span><button type="button" id="peekEnd">End preview</button></div>
 
 <main id="hostView" hidden>
   <header class="host-head">
@@ -191,10 +244,20 @@
   </div>
 
   <div id="tab-food" hidden>
+    <section class="block" id="checkBlock" hidden>
+      <p class="q">Is this enough food?</p>
+      <p class="hint">These were typed in, not picked from the list.</p>
+      <ul id="checkList" class="checks"></ul>
+    </section>
     <section class="block">
       <p class="q" id="hostFoodQ"></p>
       <ul id="hostFood" class="list"></ul>
       <p id="hostFoodMissing" class="hint"></p>
+    </section>
+    <section class="block">
+      <p class="q">Allergies and diets</p>
+      <ul id="hostDiet" class="list"></ul>
+      <p id="hostDietMissing" class="hint"></p>
     </section>
     <section class="block">
       <p class="q">Music</p>
@@ -221,6 +284,11 @@
       <div id="switches" class="switches"></div>
     </section>
     <section class="block">
+      <p class="q">See how the invite changes</p>
+      <p class="hint">It switches by itself at the start time and at midnight. Only you see this preview.</p>
+      <div class="btns"><button type="button" id="peekNight" class="ghost">On the night</button><button type="button" id="peekAfter" class="ghost">After midnight</button></div>
+    </section>
+    <section class="block">
       <p class="q">Details on the invite</p>
       <form id="detailsForm" class="stack">
         <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
@@ -229,6 +297,15 @@
           <legend>House rules</legend>
           <div id="infoRows"></div>
         </fieldset>
+        <fieldset class="info-rows">
+          <legend>Getting here and parking</legend>
+          <label class="field"><span>How to find you</span><textarea id="fFind" maxlength="200" rows="3"></textarea></label>
+          <label class="field"><span>Visitor parking</span><textarea id="fBays" maxlength="200" rows="2"></textarea></label>
+          <label class="field"><span>Name of the street with parking</span><input id="fStreetName" maxlength="40"></label>
+          <label class="field"><span>Street parking</span><textarea id="fStreet" maxlength="200" rows="2"></textarea></label>
+          <label class="field"><span>Outside your place</span><textarea id="fDoor" maxlength="200" rows="2"></textarea></label>
+        </fieldset>
+        <label class="field"><span>Thank you line after midnight</span><input id="fThanks" maxlength="200"></label>
         <label class="field"><span>Fine print at the bottom. Leave empty to hide it.</span><textarea id="fFine" maxlength="400" rows="4"></textarea></label>
         <button>Save details</button>
       </form>
@@ -237,7 +314,7 @@
 </main>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="sparks.js?v=4" defer></script>
-<script src="app.js?v=6" defer></script>
+<script src="sparks.js?v=5" defer></script>
+<script src="app.js?v=7" defer></script>
 </body>
 </html>

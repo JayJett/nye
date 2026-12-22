@@ -1,5 +1,5 @@
 import { Scene, PerspectiveCamera, Mesh, PlaneGeometry, CylinderGeometry, ShaderMaterial, AdditiveBlending, Points, BufferGeometry, BufferAttribute, Vector3, Group, MeshBasicMaterial, DoubleSide, Color } from 'three'
-import { rng, NOISE, clamp, lerp, span, ease, easeOut } from './util.js'
+import { rng, NOISE, clamp, lerp, span, ease, breathe } from './util.js'
 import { stars, skyDome, fireworks } from './sky.js'
 
 // The map covers 174.60–174.95°E, 41.40–41.18°S. The scene is centred on the suburb, not on any house.
@@ -7,7 +7,7 @@ const B = [174.60, -41.40, 174.95, -41.18], C = [-41.3045, 174.7625], KX = 83.64
 const X = lon => (lon - C[1]) * KX, Z = lat => -(lat - C[0]) * KY
 const HAZE = '#231643'
 
-export function makeCity(tex) {
+export async function makeCity(tex) {
   const scene = new Scene(), cam = new PerspectiveCamera(45, 1, 0.02, 90)
   const dome = skyDome(80, '#0a0716', '#150e30', '#2d1b55'); scene.add(dome)
   const st = stars(900, 78, 9, true); scene.add(st)
@@ -24,11 +24,11 @@ export function makeCity(tex) {
 
   const x0 = X(B[0]), x1 = X(B[2]), z0 = Z(B[3]), z1 = Z(B[1])
   const NX = 256, NZ = 214, pos = new Float32Array((NX + 1) * (NZ + 1) * 3), uv = new Float32Array((NX + 1) * (NZ + 1) * 2), idx = []
-  for (let j = 0, i = 0; j <= NZ; j++) for (let k = 0; k <= NX; k++, i++) {
+  for (let j = 0, i = 0; j <= NZ; j++, await breathe()) for (let k = 0; k <= NX; k++, i++) {
     const x = lerp(x0, x1, k / NX), z = lerp(z0, z1, j / NZ); pos.set([x, height(x, z), z], i * 3); uv.set([k / NX, 1 - j / NZ], i * 2)
     if (k < NX && j < NZ) idx.push(i, i + NX + 1, i + 1, i + 1, i + NX + 1, i + NX + 2)
   }
-  const tg = new BufferGeometry(); tg.setAttribute('position', new BufferAttribute(pos, 3)); tg.setAttribute('uv', new BufferAttribute(uv, 2)); tg.setIndex(idx); tg.computeVertexNormals()
+  const tg = new BufferGeometry(); tg.setAttribute('position', new BufferAttribute(pos, 3)); tg.setAttribute('uv', new BufferAttribute(uv, 2)); tg.setIndex(idx); tg.computeVertexNormals(); await breathe()
   const U = { uMap: { value: tex.wlg }, uT: { value: 0 }, uHaze: { value: new Color(HAZE) }, uCam: { value: new Vector3() } }
   const vs = `varying vec2 u;varying vec3 n,w;void main(){u=uv;n=normal;w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
   scene.add(new Mesh(tg, new ShaderMaterial({
@@ -57,7 +57,7 @@ export function makeCity(tex) {
   const R = rng(21), P = [], S = [], K = [], ref = []
   const cols = [[1, .72, .38], [1, .80, .52], [1, .62, .26], [.95, .93, 1], [.75, .86, 1], [1, .45, .55]]
   const put = (x, y, z, s, c) => { P.push(x, y, z); S.push(s, R()); K.push(...c) }
-  for (let row = -190; row < 190; row++) for (let c = -330; c < 330; c++) {
+  for (let row = -190; row < 190; row++, await breathe()) for (let c = -330; c < 330; c++) {
     const a = 0.62, gx = c * 0.036 + (R() - .5) * .034, gz = row * 0.062 + Math.sin(c * .09 + row * 1.7) * .020 + (R() - .5) * (row % 3 ? .030 : .006)
     const wx = Math.sin(gz * .9 + 1) * .30 + Math.sin(gx * .55) * .25, wz = Math.sin(gx * 1.1) * .22 + Math.sin(gz * .7 + 2) * .3
     const x = (gx + wx) * Math.cos(a) - (gz + wz) * Math.sin(a) + 2.2, z = (gx + wx) * Math.sin(a) + (gz + wz) * Math.cos(a) - 1.2
@@ -68,7 +68,7 @@ export function makeCity(tex) {
   }
   // Waterfront and motorway
   const step = 0.055
-  for (let z = z0; z < z1; z += step) for (let x = x0; x < x1; x += step) {
+  for (let z = z0; z < z1; z += step, await breathe()) for (let x = x0; x < x1; x += step) {
     const k = coast(x, z); if (k < 0.015 || k > 0.085) continue
     if (urban(x, z) > .06 && R() < .85) put(x, height(x, z) + 0.01, z, 1.5, cols[R() < .75 ? 0 : 3])
   }
@@ -128,5 +128,5 @@ export function makeCity(tex) {
     pulse.scale.setScalar(Math.exp(lerp(Math.log(1.5), Math.log(.085), e)))
     rotor.rotation.z = -t * 1.9
   }
-  return { scene, cam, update }
+  return { scene, cam, update, bake: r => dome.userData.bake(r) }
 }

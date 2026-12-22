@@ -1,19 +1,24 @@
-import { Mesh, SphereGeometry, ShaderMaterial, BackSide, Points, BufferGeometry, BufferAttribute, AdditiveBlending, Vector3, Color } from 'three'
+import { Mesh, SphereGeometry, PlaneGeometry, Scene, Camera, WebGLRenderTarget, LinearFilter, RepeatWrapping, ShaderMaterial, BackSide, Points, BufferGeometry, BufferAttribute, AdditiveBlending, Vector3, Color } from 'three'
 import { rng, NOISE } from './util.js'
 
-export function skyDome(r, zenith, mid, horizon) {
-  const m = new Mesh(new SphereGeometry(r, 32, 24), new ShaderMaterial({
-    side: BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { a: { value: new Color(zenith) }, b: { value: new Color(mid) }, c: { value: new Color(horizon) }, uGlow: { value: 1 } },
+// A sky painted once into a texture. `paint` is GLSL that turns a direction n into a colour, col.
+export function bakedSky(r, paint, uniforms = {}, w = 1280) {
+  const tex = { value: null }
+  const m = new Mesh(new SphereGeometry(r, 24, 16), new ShaderMaterial({
+    side: BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { tex },
     vertexShader: `varying vec3 d;void main(){d=normalize(position);vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}`,
-    fragmentShader: `${NOISE}varying vec3 d;uniform vec3 a,b,c;uniform float uGlow;void main(){vec3 n=normalize(d);float h=max(n.y,0.);
-      vec3 col=mix(c,b,smoothstep(0.,.22,h));col=mix(col,a,smoothstep(.16,.75,h));
-      float cl=fbm2(n.xz/(n.y+.22)*1.6);col+=vec3(.10,.06,.13)*smoothstep(.48,.8,cl)*smoothstep(.03,.3,h)*(1.-h)*uGlow;
-      col+=(h2(gl_FragCoord.xy)-.5)*.012;gl_FragColor=vec4(col,1.);}`
-  }))
-  m.frustumCulled = false; m.renderOrder = -10
+    fragmentShader: `varying vec3 d;uniform sampler2D tex;float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}void main(){vec3 n=normalize(d);vec3 c=texture2D(tex,vec2(atan(n.z,n.x)*.15915494+.5,asin(clamp(n.y,-1.,1.))*.31830989+.5)).rgb;gl_FragColor=vec4(c+(h2(gl_FragCoord.xy)-.5)*.014,1.);}`
+  })); m.frustumCulled = false; m.renderOrder = -10
+  m.userData.bake = renderer => {
+    const rt = new WebGLRenderTarget(w, w / 2, { minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, depthBuffer: false })
+    const q = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms, vertexShader: `varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+      fragmentShader: `${NOISE}varying vec2 u;${Object.keys(uniforms).map(k => `uniform vec3 ${k};`).join('')}void main(){vec2 q=(u-.5)*vec2(6.2831853,3.14159265);vec3 n=vec3(cos(q.x)*cos(q.y),sin(q.y),sin(q.x)*cos(q.y));vec3 col;${paint}gl_FragColor=vec4(col,1.);}` })), s = new Scene()
+    q.frustumCulled = false; s.add(q); const was = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(s, new Camera()); renderer.setRenderTarget(was); q.geometry.dispose(); q.material.dispose(); tex.value = rt.texture
+  }
   return m
 }
+export const skyDome = (r, zenith, mid, horizon) => bakedSky(r, `float h=max(n.y,0.);col=mix(c,b0,smoothstep(0.,.22,h));col=mix(col,a0,smoothstep(.16,.75,h));float cl=fbm2(n.xz/(n.y+.22)*1.6);if(n.y>0.)col+=vec3(.10,.06,.13)*smoothstep(.48,.8,cl)*smoothstep(.03,.3,h)*(1.-h);`,
+  { a0: { value: new Color(zenith) }, b0: { value: new Color(mid) }, c: { value: new Color(horizon) } })
 
 export function stars(n, r, seed, upper = false) {
   const R = rng(seed), pos = new Float32Array(n * 3), s = new Float32Array(n * 2)
