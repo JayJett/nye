@@ -1,4 +1,4 @@
-import { Scene, PerspectiveCamera, Mesh, SphereGeometry, PlaneGeometry, ShaderMaterial, AdditiveBlending, BackSide, Points, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, Group, DoubleSide } from 'three'
+import { Scene, PerspectiveCamera, Mesh, SphereGeometry, PlaneGeometry, ShaderMaterial, AdditiveBlending, BackSide, Points, BufferGeometry, BufferAttribute, Vector3, Quaternion, Matrix4, Group, DoubleSide, RingGeometry, LineLoop, Color } from 'three'
 import { rng, NOISE, clamp, lerp, span, ease, easeOut, easeIO } from './util.js'
 import { stars, bakedSky } from './sky.js'
 
@@ -8,7 +8,7 @@ const local = (lat, lon) => { const p = (lon + 180) * Math.PI / 180, l = lat * M
 export const lapAt = (t, tl) => { const lap = span(t, tl.lap[0], tl.lap[1]); return lerp(easeIO(lap), lap, 0.55) }
 
 export function makeSpace(tex) {
-  const scene = new Scene(), cam = new PerspectiveCamera(45, 1, 0.02, 400)
+  const scene = new Scene(), cam = new PerspectiveCamera(45, 1, 0.02, 1600)
   const st = stars(3600, 200, 3); scene.add(st)
 
   const milky = bakedSky(200, `float b=dot(n,normalize(vec3(.35,.8,-.25)));float band=exp(-b*b*9.);float c=fbm3(n*4.+3.);col=vec3(.028,.018,.062)+vec3(.15,.085,.24)*band*c*c*1.7+vec3(.16,.07,.08)*band*smoothstep(.5,.8,fbm3(n*7.))*.45;`); scene.add(milky)
@@ -80,6 +80,21 @@ export function makeSpace(tex) {
       vec3 c=mix(vec3(.25,.42,1.),vec3(1.,.55,.28),smoothstep(.35,-.25,s)*.6+fw*.35);gl_FragColor=vec4(c*k*(.85+fw*.7),1.);}`
   })); earth.add(air)
 
+  // The other planets. Distances are squeezed so the trip past them takes seconds; the angles put each one just beside the camera's path.
+  const A0 = -.5, fam = []
+  for (const [r, off, size, a, b, kind, laps] of [[96, -.055, 1.5, '#3f6be0', '#8fb4ff', 0, 0], [72, .075, 1.35, '#7fd0d8', '#c9f2f0', 0, 0], [48, -.115, 2.0, '#c9a56a', '#f3dcae', 1, 0], [30, .150, 2.35, '#b9784e', '#f2ddc0', 2, 0], [14.5, -.27, .55, '#a8472c', '#e58a58', 3, .53], [6.8, .30, .62, '#d9b27a', '#fff0cf', 0, 1.63], [4.1, -.5, .34, '#8d8494', '#d2cad6', 3, 4.15]]) {
+    const u = { uA: { value: 0 }, a: { value: new Color(a) }, b: { value: new Color(b) }, uSun: { value: new Vector3() }, uCam: { value: new Vector3() } }
+    const m = new Mesh(new SphereGeometry(size, 40, 26), new ShaderMaterial({ transparent: true, uniforms: u, vertexShader: `varying vec3 n,w,o;void main(){o=normalize(position);n=normalize(mat3(modelMatrix)*normal);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+      fragmentShader: `${NOISE}varying vec3 n,w,o;uniform vec3 a,b,uSun,uCam;uniform float uA;void main(){vec3 N=normalize(n),V=normalize(uCam-w);float s=dot(N,uSun),f=max(dot(N,V),0.);${kind === 2 || kind === 1 ? `float wv=n3(o*4.)*.10;float k=.5+.5*sin((o.y+wv)*${kind === 2 ? '23.' : '15.'})*.8+(n2(vec2(atan(o.z,o.x)*5.,o.y*26.))-.5)*.5;` : kind === 3 ? 'float k=fbm3(o*4.5+3.);' : 'float k=.35+.5*n3(o*vec3(2.,7.,2.));'}
+        vec3 c=mix(a,b,clamp(k,0.,1.));${kind === 2 ? 'vec2 sp=vec2((atan(o.z,o.x)-.9)*1.1,(o.y+.34)*3.2);c=mix(c,vec3(.78,.30,.18),smoothstep(.36,.18,length(sp)));' : ''}c*=smoothstep(-.12,.75,s)*1.15+.46;c+=mix(a,b,.6)*pow(1.-f,3.)*(.30+.9*smoothstep(-.3,.6,s));gl_FragColor=vec4(c,uA);}` }))
+    const g = new Group(); g.add(m); scene.add(g); m.rotation.z = kind === 1 ? .46 : .12
+    if (kind === 1) { const rg = new RingGeometry(size * 1.28, size * 2.25, 96, 1), ring = new Mesh(rg, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, uniforms: u, vertexShader: `varying float r;void main(){r=length(position.xy)/${size.toFixed(2)};gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `${NOISE}varying float r;uniform float uA;void main(){float k=(.45+.55*n2(vec2(r*34.,1.)))*(.7+.3*n2(vec2(r*90.,4.)));k*=smoothstep(1.28,1.36,r)*smoothstep(2.25,2.17,r);k*=1.-.85*smoothstep(.035,.0,abs(r-1.95));gl_FragColor=vec4(mix(vec3(.80,.62,.44),vec3(1.,.93,.80),k)*1.1,k*.95*uA);}` })); ring.rotation.x = Math.PI / 2 - .30; ring.rotation.y = .40; g.add(ring) }
+    const pts = []; for (let i = 0; i < 200; i++) { const q = i / 200 * Math.PI * 2; pts.push(Math.sin(q) * r, 0, Math.cos(q) * r) }
+    const lg = new BufferGeometry(); lg.setAttribute('position', new BufferAttribute(new Float32Array(pts), 3)); const lu = { uA: { value: 0 } }
+    scene.add(new LineLoop(lg, new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: lu, vertexShader: `void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: `uniform float uA;void main(){gl_FragColor=vec4(vec3(.62,.52,.86)*uA,1.);}` })))
+    fam.push({ g, u, lu, r, a: A0 + off, laps, size, out: r > 20 })
+  }
+
   // Orientation that puts Wellington under the camera with north up
   const nDir = new Vector3(0, 0.30, 1).normalize()
   const qEnd = new Quaternion(); {
@@ -103,8 +118,10 @@ export function makeSpace(tex) {
     const hf = Math.atan(Math.tan(cam.fov * Math.PI / 360) * aspect)
     const fit = Math.max((ORBIT + 2.5) / Math.tan(hf), 27)
     const open = easeOut(span(t, 0, tl.lap[0] + 1.5))
-    const dist = Math.exp(lerp(Math.log(9), Math.log(fit), open))
-    const el = lerp(0.10, 0.80, ease(span(t, 0, tl.lap[0] + 2.2))), az = lerp(-0.5, 0.0, ease(span(t, 0, tl.dive[0] + 0.4)))
+    // before the year begins the camera falls in from beyond Neptune to right beside the sun
+    const f = t < 0 ? Math.pow(clamp(t / tl.solar), 1.6) : 0
+    const dist = Math.exp(lerp(Math.log(9), Math.log(fit), open) + f * 4.35)
+    const el = lerp(0.10, 0.80, ease(span(t, 0, tl.lap[0] + 2.2))) + f * .10, az = lerp(-0.5, 0.0, ease(span(t, 0, tl.dive[0] + 0.4)))
     d1.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
     if (dive <= 0) { cam.position.copy(d1).multiplyScalar(dist); tgt.set(0, 0, 0) } else {
       const near = ER * 1.075
@@ -118,8 +135,13 @@ export function makeSpace(tex) {
     }
     cam.up.set(0, 1, 0); cam.lookAt(tgt); cam.near = dive > 0.5 ? 0.004 : 0.05; cam.updateProjectionMatrix(); cam.updateMatrixWorld()
     eU.uCam.value.copy(cam.position)
+    const gone = 1 - ease(span(dive, .05, .35))
+    for (const q of fam) {
+      const a = q.out ? 1 - ease(span(t, -.25, .7)) : gone, th2 = q.a + p * Math.PI * 2 * q.laps; q.g.visible = a > .003; if (!q.g.visible) { q.lu.uA.value = 0; continue }
+      q.g.position.set(Math.sin(th2) * q.r, 0, Math.cos(th2) * q.r); q.g.rotation.y = t * .25; q.u.uA.value = a * span(cam.position.distanceTo(q.g.position), q.size * 1.2, q.size * 2.2); q.u.uSun.value.copy(q.g.position).negate().normalize(); q.u.uCam.value.copy(cam.position); q.lu.uA.value = a * (q.out ? .5 : .5 - .28 * span(t, 0, 1))
+    }
     glow.quaternion.copy(cam.quaternion); sunU.uT.value = t
-    ringU.uP.value = p; ringU.uT.value = t; ringU.uPx.value = size / 844 * px; ringU.uA.value = span(t, 0.1, 0.9) * (1 - ease(span(dive, 0.15, 0.6)))
+    ringU.uP.value = p; ringU.uT.value = t; ringU.uPx.value = size / 844 * px; ringU.uA.value = (t < 0 ? .8 : 1) * span(t, tl.solar, tl.solar + 1) * (1 - ease(span(dive, 0.15, 0.6)))
     st.material.uniforms.uT.value = t; st.material.uniforms.uPx.value = px
   }
   return { scene, cam, update, bake: r => milky.userData.bake(r) }

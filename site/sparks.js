@@ -5,7 +5,7 @@ const Sparks = (() => {
   const sky = document.getElementById('sky')
   const ctx = sky.getContext('2d')
   const GOLD = [255, 211, 122], WHITE = [255, 247, 232], EMBER = [255, 107, 74], FROST = [143, 227, 255]
-  let W = 0, H = 0, DPR = 1, sharp = 1.5, slow = 17, parts = [], glints = [], frame = 0, last = 0, quiet = false
+  let W = 0, H = 0, DPR = 1, sharp = 1.5, slow = 17, parts = [], glints = [], frame = 0, last = 0, quiet = false, ear = {}
 
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, sharp)
@@ -54,6 +54,7 @@ const Sparks = (() => {
   }
 
   function burst(x, y, o = {}) {
+    if (ear.burst) ear.burst(x / Math.max(1, W) * 2 - 1, o.n ?? 70)
     if (reduce) return
     const n = o.n ?? 70, col = o.col || GOLD
     for (let i = 0; i < n; i++) {
@@ -167,6 +168,7 @@ const Sparks = (() => {
 
     const dur = 900 + text.length * 210
     let headY = ch / 2, start = null
+    if (ear.write) ear.write(true)
     await new Promise(done => {
       const step = (t) => {
         if (start === null) start = t
@@ -187,7 +189,7 @@ const Sparks = (() => {
         const r = canvas.getBoundingClientRect()
         emit(r.left + x * (r.width / cw), r.top + headY * (r.height / ch), 5, { speed: 2.6, life: 480 })
         if (q < 1) requestAnimationFrame(step)
-        else { drawText(cw); done() }
+        else { drawText(cw); if (ear.write) ear.write(false); done() }
       }
       requestAnimationFrame(step)
     })
@@ -216,5 +218,5 @@ const Sparks = (() => {
   resize()
   if (!reduce) wake()
 
-  return { emit, burst, burstAt, finale, writeName, attachHero, setQuiet, reduce, colours: { GOLD, WHITE, EMBER, FROST } }
+  return { emit, burst, burstAt, finale, writeName, attachHero, setQuiet, listen(f) { ear = f }, reduce, colours: { GOLD, WHITE, EMBER, FROST } }
 })()

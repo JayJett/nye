@@ -61,7 +61,7 @@
   const infoText = r => typeof r === 'string' ? r : (r && r.v) || ''
   let tt
   function toast(msg, bad) {
-    const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false
+    Sound.fx(bad ? 'bad' : 'good', { g: .7 }); const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false
     clearTimeout(tt); tt = setTimeout(() => { t.hidden = true }, 3400)
   }
   async function copy(text) {
@@ -170,6 +170,31 @@
     node.style.opacity = to; a.cancel()
   }
 
+  // ——— sound: what should be playing for what is on screen ———
+  // On the night itself the party has its own music, so the page keeps to effects until midnight.
+  function mood() {
+    if (!state || Sound.place === 'flight' && document.body.classList.contains('flying')) return soundUI()
+    const mid = nowMs() - Date.parse(state.event.midnight), ph = phase(), hush = ph === 'night' || (ph === 'after' && !peek && mid < 10 * 3600e3)
+    Sound.at(!$('intro').hidden ? ($('gate').hidden ? 'name' : 'none') : view === 'host' || !$('missing').hidden ? 'host' : touring ? 'tour' : hush ? 'quiet' : !$('steps').hidden ? 'steps' : scrollY > innerHeight * .7 ? 'read' : 'home'); soundUI()
+  }
+  function soundUI() {
+    const b = $('soundBtn'), want = Sound.on, live = Sound.playing, wake = want && !live
+    b.hidden = !Sound.can || !state || view !== 'invite' || !$('gate').hidden || $('invite').hidden; b.setAttribute('aria-pressed', String(want)); $('soundText').textContent = wake ? 'Tap for sound' : ''; b.classList.toggle('wide', wake)
+    b.classList.toggle('away', scrollY > 90 && $('intro').hidden && !touring); $('soundFoot').hidden = !Sound.can; $('soundFoot').textContent = want ? 'Turn sound off' : 'Turn sound on'
+  }
+  const flip = () => { if (Sound.on && Sound.playing) Sound.turnOff(); else { Sound.turnOn(); Sound.need('fx').then(() => setTimeout(() => Sound.fx('on', { g: .8 }), 60)) } mood() }
+  $('soundBtn').onclick = e => { e.stopPropagation(); flip() }; $('soundFoot').onclick = flip; Sound.onChange(() => soundUI())
+  let hiss = null
+  Sparks.listen({ burst: (x, n) => { if (Math.random() < (n > 45 ? 1 : .6)) Sound.fx(Math.random() < .5 ? 'pop1' : 'pop2', { g: Math.min(.8, .22 + n / 200), p: x * .8, r: .85 + Math.random() * .4 }) }, write: on => { if (hiss) { hiss.stop(.5); hiss = null } if (on) hiss = Sound.fx('spark', { g: .5, loop: true }) } })
+  // Every button answers. Choices that light up go up, choices that switch off go down.
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button,a,input[type=checkbox]'); if (!b || b.disabled || b.id === 'soundBtn' || b.id === 'soundFoot' || b.id === 'gateOpen' || b.id === 'gateQuiet') return
+    if (b.id === 'stepNext' || b.id === 'photoAdd') return Sound.fx('next', { g: .6 }); if (b.id === 'stepBack' || b.id === 'hostClose' || b.id === 'tourDone' || b.id === 'photoClose' || b.id === 'skip') return Sound.fx('back', { g: .6 })
+    const was = b.type === 'checkbox' ? !b.checked : b.getAttribute('aria-pressed') === 'true', key = b.type === 'checkbox' || b.hasAttribute('aria-pressed')
+    setTimeout(() => { const now = b.type === 'checkbox' ? b.checked : b.getAttribute('aria-pressed') === 'true'; Sound.fx(!key ? 'tap' : was && !now ? 'unpick' : 'pick', { g: key ? .55 : .7, r: key ? [1, 1.122, 1.335, .891][Math.random() * 4 | 0] : 1 }) })
+  }, true)
+  const boom = (x, party) => Sound.fx(['boom1', 'boom2', 'boom3'][Math.random() * 3 | 0], { g: party ? .5 : .16, p: x * .7, r: .9 + Math.random() * .2, when: party ? .15 : .7 })
+
   // ——— the house, and the flight to it ———
   const canDraw = (() => { try { const c = document.createElement('canvas'); return !!(window.WebGL2RenderingContext && c.getContext('webgl2')) } catch (e) { return false } })()
   function loadScene() {
@@ -177,10 +202,11 @@
     sceneReady = (async () => {
       if (!canDraw) return null
       try {
-        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=4'; t.onload = ok; t.onerror = no; document.head.append(t) })
+        if (!window.Journey) await new Promise((ok, no) => { const t = el('script'); t.src = 'journey.js?v=5'; t.onload = ok; t.onerror = no; document.head.append(t) })
         await document.fonts.load('800 88px Bricolage').catch(() => {})
         const j = await Journey.create($('house'), 'flight/', { still: Sparks.reduce })
         $('house').addEventListener('webglcontextlost', e => { e.preventDefault(); j.stop(); scene = null; document.body.classList.remove('scene-live', 'scene-on'); if (touring) closeTour(true) })
+        j.onBoom = (x, party) => { if (!$('intro').hidden || view !== 'invite') return; boom(x, party) }
         scene = j; dressScene(); return j
       } catch (e) { return null }
     })()
@@ -217,14 +243,15 @@
     else scene.stop()
     if (view === 'host') Sparks.setQuiet(false)
   }
-  addEventListener('scroll', runScene, { passive: true })
+  addEventListener('scroll', runScene, { passive: true }); addEventListener('scroll', mood, { passive: true })
   document.addEventListener('visibilitychange', () => { if (document.hidden && scene && !scene.flying) scene.stop(); else runScene() })
 
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
   function flightLines() {
     const s = state, me = s.me, name = first(me.name), hosts = (s.hosts || []).map(first), TL = Journey.TL
     const others = hosts.filter(h => h !== name), area = suburb(s.event.address)
-    const lines = [{ at: TL.lap[1] + .25, to: TL.dive[1] - .75, text: me.is_host ? (others.length ? `You’re hosting New Year’s Eve with ${listNames(others)}` : 'You’re hosting New Year’s Eve') : `${listNames(hosts)} ${hosts.length > 1 ? 'are' : 'is'} hosting New Year’s Eve` }]
+    const lines = [{ at: TL.start + .5, to: TL.zoom - .4, text: 'The Milky Way' }, { at: TL.zoom - .15, to: TL.cutG[0] - .1, text: 'We’re about here' }, { at: TL.cutG[1], to: -.6, text: 'Our solar system' }]
+    lines.push({ at: TL.lap[1] + .25, to: TL.dive[1] - .75, text: me.is_host ? (others.length ? `You’re hosting New Year’s Eve with ${listNames(others)}` : 'You’re hosting New Year’s Eve') : `${listNames(hosts)} ${hosts.length > 1 ? 'are' : 'is'} hosting New Year’s Eve` })
     lines.push({ at: TL.city[0] + .9, to: TL.street[0] + 1.9, text: me.is_host ? `at yours, in ${area}` : hosts.length > 1 ? `at their place in ${area}` : `at theirs in ${area}` })
     lines.push({ at: TL.street[0] + 3.1, to: 1e9, top: true, text: me.is_host ? `${s.counts.invited} guests invited` : 'and you’re invited' })
     return lines
@@ -235,8 +262,9 @@
     let shown = -1, mi = -1
     cap.textContent = ''; cap.className = 'caption'; month.hidden = false; month.classList.remove('on')
     landed = false; sceneOn(); document.body.classList.add('flying'); Sparks.setQuiet(true); box.classList.add('clear'); frameHouse()
-    await scene.fly(t => {
+    await scene.fly((t, rate) => {
       if (!live()) return
+      Sound.flight(t, rate, TL.start, TL.end)
       const q = Math.min(1, Math.max(0, scene.lap(t))), m = Math.min(11, Math.floor(q * 12))
       month.classList.toggle('on', t > .25 && t < TL.lap[1] + .15)
       if (m !== mi) { mi = m; mName.textContent = MONTHS[m] }
@@ -245,6 +273,7 @@
     })
     month.hidden = true
     if (!live()) return
+    Sound.landed(false)
     await hold(700); if (!live()) return
     if (state.me.note) {
       cap.classList.remove('on'); await wait(260); if (!live()) return
@@ -253,7 +282,16 @@
     cap.classList.remove('on'); await wait(240)
   }
 
-  async function playIntro() {
+  // Phones only allow sound after a tap, so the invite is opened by hand. The flight loads behind it.
+  function openGate(live, flight) {
+    const g = $('gate'), box = $('intro'); if (!Sound.can) { $('gateEar').hidden = $('gateQuiet').hidden = true }
+    Sound.preload(flight); g.hidden = false; box.classList.add('gated'); $('gateOpen').focus({ preventScroll: true }); mood()
+    return new Promise(r => {
+      const go = loud => e => { e.stopPropagation(); if (g.hidden) return; if (loud && Sound.can) { Sound.turnOn(); Sound.need('fx').then(() => Sound.fx('open', { g: .9 })) } else if (Sound.on) Sound.turnOff(); else store.set('nyeSound', 'off'); const b = $('gateOpen').getBoundingClientRect(); g.hidden = true; box.classList.remove('gated'); box.focus({ preventScroll: true }); Sparks.burst(b.left + b.width / 2, b.top + b.height / 2, { n: 120, speed: 6.5 }); mood(); r() }
+      $('gateOpen').onclick = go(true); $('gateQuiet').onclick = go(false)
+    })
+  }
+  async function playIntro(again) {
     const token = ++introRun
     const box = $('intro'), line = $('introLine'), nameCv = $('introName')
     const live = () => token === introRun
@@ -261,11 +299,11 @@
     line.style.opacity = 0; nameCv.style.opacity = 0; $('caption').className = 'caption'; $('caption').textContent = ''; $('month').hidden = true
     box.style.opacity = 1; box.classList.remove('clear'); box.hidden = false
     document.body.classList.add('intro-open')
-    box.focus({ preventScroll: true })
-    nameCv.style.opacity = 1
+    if (!again) { await openGate(live, flight); if (!live()) return; await Promise.all([wait(320), Promise.race([flight, wait(1500)])]); if (!live()) return } else box.focus({ preventScroll: true })
+    mood(); nameCv.style.opacity = 1
     await Sparks.writeName(nameCv, first(state.me.name)); if (!live()) return
     // give a slow connection a few more seconds under the glowing name, then carry on without the flight
-    const ready = await Promise.race([Promise.all([flight, hold(500)]).then(r => r[0]), wait(7000).then(() => false)])
+    const ready = await Promise.race([Promise.all([flight, hold(500)]).then(r => r[0]), wait(9000).then(() => false)])
     if (!live()) return
     await fade(nameCv, 1, 0, 320, 0); if (!live()) return
     if (ready && scene) await playFlight(live)
@@ -289,32 +327,33 @@
     if (!j || j.view.still) return closeIntro()
     landed = false; sceneOn(); document.body.classList.add('flying'); Sparks.setQuiet(true); frameHouse()
     let shown = false
-    const trip = scene.fly(t => { if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`; void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
-    box.classList.add('clear'); await trip
-    if (live()) closeIntro()
+    const trip = scene.fly((t, rate) => { if (live()) Sound.flight(t, rate, Journey.TL.start, Journey.TL.end); if (live() && !shown && t > Journey.TL.cutB[1] + .5) { shown = true; cap.textContent = `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`; void cap.offsetWidth; cap.classList.add('on') } if (shown && t > Journey.TL.end - 1.1) cap.classList.remove('on') }, true)
+    box.classList.add('clear'); Sound.fx('glide', { g: .7 }); await trip
+    if (live()) { Sound.landed(false); closeIntro() }
   }
 
   async function closeIntro() {
     introRun++
     if (advanceNow) advanceNow()
-    store.set('nyeIntro_' + code, '1')
+    store.set('nyeIntro2_' + code, '1')
     const box = $('intro')
     if (box.hidden) return
     const flew = !landed; landed = true
-    if (scene && scene.flying) scene.land()
+    if (scene && scene.flying) { scene.land(); Sound.landed(true) }
+    $('gate').hidden = true; box.classList.remove('gated')
     document.body.classList.remove('flying')
     $('month').hidden = true; $('caption').classList.remove('on')
     if (!flew) await fade(box, 1, 0, 450, 0)
     box.hidden = true; box.style.opacity = 1; box.classList.remove('clear')
     document.body.classList.remove('intro-open')
-    runScene()
+    runScene(); mood()
     if (view === 'invite') { $('heroTitle').focus({ preventScroll: true }); if (flew) Sparks.writeName($('nameCanvas'), first(state.me.name), false, NAME_MAX); askWhatsMissing() }
   }
 
   $('skip').addEventListener('click', e => { e.stopPropagation(); closeIntro() })
-  $('intro').addEventListener('click', () => { if (scene && scene.flying) scene.hurry(); if (advanceNow) advanceNow() })
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('intro').hidden) closeIntro() })
-  $('replayIntro').onclick = () => { peek = ''; scrollTo(0, 0); render(); playIntro() }
+  $('intro').addEventListener('click', () => { if (!$('gate').hidden) return; if (scene && scene.flying) scene.hurry(); if (advanceNow) advanceNow() })
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('intro').hidden && $('gate').hidden) closeIntro() })
+  $('replayIntro').onclick = () => { peek = ''; scrollTo(0, 0); render(); playIntro(true) }
 
   // ——— render: invite ———
   const FINE = 'Fine print: anything you or the people you bring break, stain or mess up on the night is on you. That means covering the cost, or the time, to clean, repair or replace it.'
@@ -403,7 +442,7 @@
     for (const id of new Set(Object.values(ORDER).flat())) $(id).hidden = !show.includes(id)
     if (state.me.is_host) $('rsvp').hidden = $('plansBlock').hidden = true
     if (!state.everyone) $('guestList').hidden = true
-    $('peekBar').hidden = !peek; if (peek) $('peekText').textContent = peek === 'night' ? 'Preview: on the night' : 'Preview: after midnight'
+    mood(); $('peekBar').hidden = !peek; if (peek) $('peekText').textContent = peek === 'night' ? 'Preview: on the night' : 'Preview: after midnight'
   }
 
   // ——— getting here, and where to park ———
@@ -436,12 +475,12 @@
     const j = await loadScene()
     if (!j) { $('here').scrollIntoView({ behavior: Sparks.reduce ? 'auto' : 'smooth' }); return }
     if (touring || j.flying || view !== 'invite') return
-    touring = true; tourBack = scrollY; const run = ++tourRun, live = () => touring && run === tourRun, go = async k => { setStop(k); return await j.tour.to(k) && live() }
+    touring = true; tourBack = scrollY; const run = ++tourRun, live = () => touring && run === tourRun, go = async k => { setStop(k); Sound.fx('glide', { g: .55, r: .9 + Math.random() * .2 }); const ok = await j.tour.to(k); if (ok && live()) Sound.fx('ping', { g: .5 }); return ok && live() }
     document.body.classList.add('touring'); $('tour').hidden = false; scrollTo(0, 0); sceneOn(); Sparks.setQuiet(true); setStop('house')
     const r = $('scene').getBoundingClientRect(); pad = { x: r.left, y: r.top, w: r.width, h: r.height }
     const card = $('tourCard').getBoundingClientRect(); requestAnimationFrame(() => $('tour').classList.add('on'))
     $('tourHint').textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around. Pinch to zoom.' : 'Drag to look around. Scroll to zoom.'
-    j.tour.onMove(placeTags); j.tour.open(card.width > innerWidth * .8 ? Math.max(0, (innerHeight - card.top) / innerHeight - .06) : 0); $('tourDone').focus({ preventScroll: true })
+    mood(); Sound.fx('glide', { g: .8 }); j.tour.onMove(() => { placeTags(); Sound.hear(...j.tour.ear()) }); j.tour.open(card.width > innerWidth * .8 ? Math.max(0, (innerHeight - card.top) / innerHeight - .06) : 0); $('tourDone').focus({ preventScroll: true })
     if (j.view.still) { setStop('route'); j.tour.to('route'); placeTags(); return }
     await wait(3000); if (!live()) return
     for (const k of ['bays', 'street', 'route']) { if (!await go(k)) return; await wait(2800); if (!live()) return }
@@ -449,11 +488,11 @@
   async function closeTour(now) {
     if (!touring) return
     tourRun++; $('tour').classList.remove('on'); const far = now || tourBack > innerHeight * .4
-    if (scene) { const home = scene.tour.close(far); if (!far) await home }
-    touring = false; $('tour').hidden = true; document.body.classList.remove('touring'); scrollTo(0, tourBack); runScene(); $(tourBack > innerHeight * .4 ? 'hereMap' : 'parkOpen').focus({ preventScroll: true })
+    Sound.fx('glide', { g: .5, r: 1.1 }); if (scene) { const home = scene.tour.close(far); if (!far) await home }
+    touring = false; $('tour').hidden = true; document.body.classList.remove('touring'); scrollTo(0, tourBack); runScene(); mood(); $(tourBack > innerHeight * .4 ? 'hereMap' : 'parkOpen').focus({ preventScroll: true })
   }
   $('parkOpen').onclick = $('hereMap').onclick = openTour; $('tourDone').onclick = () => closeTour()
-  for (const b of $('tourTabs').children) b.onclick = () => { tourRun++; setStop(b.dataset.stop); if (scene) scene.tour.to(b.dataset.stop) }
+  for (const b of $('tourTabs').children) b.onclick = () => { const n = ++tourRun; setStop(b.dataset.stop); Sound.fx('glide', { g: .55 }); if (scene) scene.tour.to(b.dataset.stop).then(ok => { if (ok && n === tourRun) Sound.fx('ping', { g: .5 }) }) }
   {
     const pt = new Map(), box = $('tourPad'), mid = () => { let x = 0, y = 0; for (const [a, b] of pt.values()) { x += a; y += b } return [(x / pt.size - pad.x) / pad.w * 2 - 1, 1 - (y / pt.size - pad.y) / pad.h * 2] }
     const gap = () => { const [a, b] = [...pt.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }; let was = 0
@@ -493,7 +532,7 @@
   $('photoFile').onchange = async () => {
     const files = [...$('photoFile').files].slice(0, 10); $('photoFile').value = ''; if (!files.length) return
     wall.sending = files.length; drawWall(); let n = 0, bad = ''
-    for (const f of files) { try { const p = await shrink(f); wall.sending--; await photoCall('add', p); n++ } catch (e) { wall.sending = Math.max(0, wall.sending - (bad ? 0 : 1)); bad = e.message } }
+    for (const f of files) { try { const p = await shrink(f); wall.sending--; await photoCall('add', p); n++; Sound.fx('shutter', { g: .8 }) } catch (e) { wall.sending = Math.max(0, wall.sending - (bad ? 0 : 1)); bad = e.message } }
     wall.sending = 0; drawWall(); if (bad) toast(bad, true); else { toast(n === 1 ? 'Your photo’s up' : `${n} photos are up`); Sparks.burstAt($('photoAdd'), { n: 50 }) }
   }
   let shown = -1
@@ -626,7 +665,7 @@
     steps = list; at = 0; editingStep = !!edit; leaving = false
     pick = { status: me.status, plus: me.plus_count, names: (me.plus_names || '').split(',').map(x => x.trim()), pin: '', tab: 'Eras', foods: picks(me.snack), other: '', diet: picks(me.diet).filter(x => DIETS.includes(x)), dietMore: picks(me.diet).filter(x => !DIETS.includes(x)).join(', '), dietNone: me.diet === '', songs: songsOf(me.song), song: '' }
     cameFrom = edit ? scrollY : 0; document.body.classList.add('asking'); $('steps').hidden = false; scrollTo(0, 0)
-    drawStep(); requestAnimationFrame(() => { $('steps').classList.add('up'); runScene() })
+    drawStep(); mood(); Sound.fx('whoosh', { g: .3 }); requestAnimationFrame(() => { $('steps').classList.add('up'); runScene() })
     return new Promise(r => { stepsDone = r })
   }
   async function closeSteps() {
@@ -634,12 +673,12 @@
     leaving = true; $('steps').classList.remove('up'); document.activeElement && document.activeElement.blur()
     await wait(Sparks.reduce ? 0 : 380)
     $('steps').hidden = true; document.body.classList.remove('asking'); $('stepForm').style.cssText = ''
-    render(); if (cameFrom) scrollTo(0, cameFrom); if (stepsDone) { const d = stepsDone; stepsDone = null; d() }
+    render(); mood(); if (cameFrom) scrollTo(0, cameFrom); if (stepsDone) { const d = stepsDone; stepsDone = null; d() }
   }
   function option(text, on, tap, small) {
     const b = el('button', 'opt', text); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); if (small) b.append(el('small', '', small)); b.onclick = tap; return b
   }
-  const fail = t => { $('stepError').textContent = t || '' }
+  const fail = t => { if (t) Sound.fx('bad', { g: .7 }); $('stepError').textContent = t || '' }
   function drawStep() {
     const key = steps[at], me = state.me, main = $('stepMain'), name = first(me.name), hint = $('stepHint'), next = $('stepNext')
     fail(''); main.replaceChildren(); next.hidden = false; next.disabled = false
@@ -926,6 +965,7 @@
   }
 
   // ——— countdown + midnight ———
+  let counting = false
   function tick() {
     if (!state) return
     const now = nowMs(), start = Date.parse(state.event.starts_at), mid = Date.parse(state.event.midnight), ph = phase()
@@ -933,8 +973,9 @@
     if (laid && ph !== laid) render()
     const mode = now < mid ? 'before' : 'after'
     if (mode === 'after' && now - mid < 12 * 3600e3 && scene) scene.celebrate()
-    if (partyMode === 'before' && mode === 'after') { Sparks.finale(); if (scene) scene.celebrate(); setTimeout(refresh, 1500) }
-    if (!partyMode && mode === 'after' && now - mid < 12 * 3600e3 && !store.get('nyeFinale')) { store.set('nyeFinale', '1'); setTimeout(() => Sparks.finale(9000), 1200) }
+    if (!peek && mode === 'before' && mid - now < 11500 && !counting) { counting = true; Sound.need('midnight'); Sound.need('fx').then(() => Sound.countdown((mid - nowMs()) / 1000)) }
+    if (partyMode === 'before' && mode === 'after') { Sparks.finale(30000); Sound.midnight(); if (scene) scene.celebrate(); setTimeout(refresh, 1500) }
+    if (!partyMode && mode === 'after' && now - mid < 12 * 3600e3 && !store.get('nyeFinale')) { store.set('nyeFinale', '1'); setTimeout(() => { Sparks.finale(9000); Sound.midnight() }, 1200) }
     partyMode = mode
   }
 
@@ -970,9 +1011,9 @@
   }
 
   // ——— events: host ———
-  $('hostOpen').onclick = () => { view = 'host'; history.replaceState(null, '', location.pathname + location.search + '#host'); render(); scrollTo(0, 0); $('hostTitle').focus({ preventScroll: true }) }
-  $('hostClose').onclick = () => { view = 'invite'; history.replaceState(null, '', location.pathname + location.search); render(); scrollTo(0, 0); $('heroTitle').focus({ preventScroll: true }) }
-  const look = k => { peek = k; view = 'invite'; wall.drawn = false; history.replaceState(null, '', location.pathname + location.search); render(); tick(); scrollTo(0, 0); loadPhotos() }
+  $('hostOpen').onclick = () => { view = 'host'; history.replaceState(null, '', location.pathname + location.search + '#host'); render(); scrollTo(0, 0); $('hostTitle').focus({ preventScroll: true }); mood() }
+  $('hostClose').onclick = () => { view = 'invite'; history.replaceState(null, '', location.pathname + location.search); render(); scrollTo(0, 0); $('heroTitle').focus({ preventScroll: true }); mood() }
+  const look = k => { peek = k; view = 'invite'; wall.drawn = false; history.replaceState(null, '', location.pathname + location.search); render(); tick(); scrollTo(0, 0); loadPhotos(); if (k === 'after') { Sparks.finale(6000); Sound.midnight() } }
   $('peekNight').onclick = () => look('night'); $('peekAfter').onclick = () => look('after')
   $('peekEnd').onclick = () => { peek = ''; view = 'host'; hostTab = 'party'; render(); tick(); scrollTo(0, 0) }
   $('copyAll').onclick = async () => {
@@ -1027,7 +1068,7 @@
     try {
       const data = await call('read')
       if (!data || data.problem) { showMissing('notfound'); return }
-      const firstVisit = !store.get('nyeIntro_' + code)
+      const firstVisit = !store.get('nyeIntro2_' + code)
       if (data.me.is_host && location.hash === '#host') view = 'host'
       heroInstant = firstVisit && view === 'invite'
       apply(data)

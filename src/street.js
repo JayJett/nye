@@ -367,12 +367,12 @@ export async function makeStreet() {
   const pa = person(-2.0, 0, 4.0, 1.66, -1), pb = person(-.52, 0, 4.1, 1.72, 1)
   const sa = sparkler(-2.50, 1.80, 4.16, 1.4, 0), sb = sparkler(-.02, 1.88, 4.26, 1.4, 40)
 
-  const fw = fireworks([
+  const far = [
     { at: [-15, 27, -58], t: 12.4, every: 7.3, col: [1, .78, .36] }, { at: [13, 31, -60], t: 14.1, every: 8.9, col: [.55, .86, 1] }, { at: [-4, 36, -64], t: 16.0, every: 10.7, col: [1, .42, .36] }, { at: [21, 25, -58], t: 18.3, every: 9.7, col: [.78, .5, 1] }, { at: [-22, 34, -62], t: 20.0, every: 11.9, col: [1, .5, .75] }
-  ], 9, 8, 130); scene.add(fw)
+  ], fw = fireworks(far, 9, 8, 130); scene.add(fw)
 
   const C = [[1, .78, .36], [.55, .86, 1], [1, .42, .36], [.78, .5, 1], [1, .5, .75]]
-  const fw2 = fireworks(Array.from({ length: 11 }, (_, i) => ({ at: [(R() - .5) * 46, 24 + R() * 16, -56 - R() * 8], t: i * .37, every: 2.9 + R() * 1.6, col: C[i % 5] })), 10, 31, 110); fw2.visible = false; scene.add(fw2)
+  const big = Array.from({ length: 11 }, (_, i) => ({ at: [(R() - .5) * 46, 24 + R() * 16, -56 - R() * 8], t: i * .37, every: 2.9 + R() * 1.6, col: C[i % 5] })), fw2 = fireworks(big, 10, 31, 110); fw2.visible = false; scene.add(fw2)
 
   const mark = new Mesh(new PlaneGeometry(26, 26), new ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending, uniforms: { uT, uA: { value: 0 } },
     vertexShader: `varying vec2 u;void main(){u=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -421,5 +421,5 @@ export async function makeStreet() {
     fw.visible = !o.still && b < .9; fw2.visible = !!o.party && !o.still && b < .9; fw2.material.uniforms.uT.value = t; fw2.material.uniforms.uA.value = .8; fw2.material.uniforms.uPx.value = px * s
   }
   const setParty = p => { const n = Math.min(p.lit || 0, order.length); if (n > litTo && p.me) pop = 1; litTo = n; bU.uMe.value = p.me ? n - 1 : -1; if (p.number != null) setNumber(p.number) }
-  return { scene, cam, update, setParty, ground, spot, bake: r => dome.userData.bake(r), lite() { for (const h of halos) h.visible = false; fw.visible = false; scene.remove(fw) } }
+  return { scene, cam, update, setParty, ground, spot, far, big, bake: r => dome.userData.bake(r), lite() { for (const h of halos) h.visible = false; fw.visible = false; scene.remove(fw) } }
 }

@@ -1,0 +1,2 @@
+Music and sound effects were written and synthesised for this site (see src/audio).
+The midnight tune is Auld Lang Syne, which is traditional.
