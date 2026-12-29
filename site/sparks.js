@@ -122,39 +122,57 @@ const Sparks = (() => {
   async function writeName(canvas, text, instant = false, max = 150) {
     const box = canvas.parentElement
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    try { await document.fonts.load('120px Sacramento') } catch (e) {}
+    try { await document.fonts.load('120px Sacramento', text) } catch (e) {}
     const cw = Math.min(box.clientWidth, 720)
     const c = canvas.getContext('2d')
-    let size = 150
-    c.textAlign = 'center'; c.textBaseline = 'alphabetic'
-    c.font = `${size}px Sacramento`
-    const m0 = c.measureText(text)
-    const inkW = Math.max(m0.width, (m0.actualBoundingBoxLeft || 0) + (m0.actualBoundingBoxRight || m0.width))
-    size = Math.max(28, Math.min(max, Math.floor(size * (cw * 0.88) / Math.max(1, inkW))))
+    // The biggest size a set of lines fits at. Long names of two or more words go on two lines when that makes them larger.
+    const wide = t => { const m = c.measureText(t); return Math.max(1, m.width, (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width)) }
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.font = '150px Sacramento'
+    const fit = ls => Math.max(12, Math.min(max, Math.floor(150 * (cw * 0.88) / Math.max(...ls.map(wide)))))
+    const words = text.split(' ')
+    let lines = [text], size = fit(lines)
+    for (let i = 1; i < words.length; i++) {
+      const two = [words.slice(0, i).join(' '), words.slice(i).join(' ')], s2 = Math.min(fit(two), Math.round(max * 0.74))
+      if (s2 > size * (lines.length > 1 ? 1 : 1.2)) { lines = two; size = s2 }
+    }
     const font = `${size}px Sacramento`
     c.font = font
-    const mt = c.measureText(text)
-    const asc = mt.actualBoundingBoxAscent || size * 0.8, desc = mt.actualBoundingBoxDescent || size * 0.3
     const pad = Math.round(size * 0.16)
-    const ch = Math.ceil(asc + desc + pad * 2), baseY = pad + asc
-    const baseX = cw / 2 + ((mt.actualBoundingBoxLeft || 0) - (mt.actualBoundingBoxRight || 0)) / 2
+    let y = pad, base = 0
+    const rows = lines.map((t, i) => {
+      const m = c.measureText(t), asc = m.actualBoundingBoxAscent || size * 0.8, desc = m.actualBoundingBoxDescent || size * 0.3
+      base = i ? Math.max(base + size * 0.82, y + asc - size * 0.12) : y + asc; y = base + desc
+      return { t, y: base, mid: base - asc / 2, x: cw / 2 + ((m.actualBoundingBoxLeft || 0) - (m.actualBoundingBoxRight || 0)) / 2 }
+    })
+    const ch = Math.ceil(y + pad)
     canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px'
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr)
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    // The glow is slow to draw, so the whole name is drawn once and then uncovered
-    const ready = document.createElement('canvas'); ready.width = canvas.width; ready.height = canvas.height
-    { const k = ready.getContext('2d'); k.setTransform(dpr, 0, 0, dpr, 0, 0); k.font = font; k.textAlign = 'center'; k.textBaseline = 'alphabetic'
-      k.shadowColor = 'rgba(255,150,60,0.9)'; k.shadowBlur = size * 0.22; k.fillStyle = 'rgba(255,190,110,0.55)'; k.fillText(text, baseX, baseY)
-      k.shadowColor = 'rgba(255,214,140,1)'; k.shadowBlur = size * 0.07; k.fillStyle = '#FFF4DC'; k.fillText(text, baseX, baseY) }
-    const drawText = clipX => { c.clearRect(0, 0, cw, ch); const w = Math.round(Math.min(cw, clipX) * dpr); if (w > 0) c.drawImage(ready, 0, 0, w, ready.height, 0, 0, w / dpr, ready.height / dpr) }
+    // The glow is slow to draw, so each line is drawn once and then uncovered
+    for (const r of rows) {
+      const cv = r.ready = document.createElement('canvas'); cv.width = canvas.width; cv.height = canvas.height
+      const k = cv.getContext('2d'); k.setTransform(dpr, 0, 0, dpr, 0, 0); k.font = font; k.textAlign = 'center'; k.textBaseline = 'alphabetic'
+      k.shadowColor = 'rgba(255,150,60,0.9)'; k.shadowBlur = size * 0.22; k.fillStyle = 'rgba(255,190,110,0.55)'; k.fillText(r.t, r.x, r.y)
+      k.shadowColor = 'rgba(255,214,140,1)'; k.shadowBlur = size * 0.07; k.fillStyle = '#FFF4DC'; k.fillText(r.t, r.x, r.y)
+    }
+    const drawText = (n, clipX) => {
+      c.clearRect(0, 0, cw, ch)
+      rows.slice(0, n + 1).forEach((r, i) => { const w = Math.round(Math.min(cw, i < n ? cw : clipX) * dpr); if (w > 0) c.drawImage(r.ready, 0, 0, w, canvas.height, 0, 0, w / dpr, canvas.height / dpr) })
+    }
+    const whole = () => drawText(rows.length - 1, cw)
 
-    if (reduce || instant) { drawText(cw); return }
+    if (reduce || instant) { whole(); return }
+    if (ear.write) ear.write(true)
+    for (let i = 0; i < rows.length; i++) await writeRow(i)
+    whole(); if (ear.write) ear.write(false)
 
+    async function writeRow(n) {
+    const row = rows[n], text = row.t
     // Map of where the ink is in each column so the spark head can follow the strokes.
     const m = document.createElement('canvas'); m.width = Math.ceil(cw); m.height = Math.ceil(ch)
     const mc = m.getContext('2d'); mc.font = font; mc.textAlign = 'center'; mc.textBaseline = 'alphabetic'
-    mc.fillStyle = '#000'; mc.fillText(text, baseX, baseY)
+    mc.fillStyle = '#000'; mc.fillText(text, row.x, row.y)
     const px = mc.getImageData(0, 0, m.width, m.height).data
     const cols = []
     let x0 = m.width, x1 = 0
@@ -164,11 +182,10 @@ const Sparks = (() => {
       cols.push(ys)
       if (ys.length) { x0 = Math.min(x0, x); x1 = Math.max(x1, x) }
     }
-    if (x1 <= x0) { drawText(cw); return }
+    if (x1 <= x0) { drawText(n, cw); return }
 
-    const dur = 900 + text.length * 210
-    let headY = ch / 2, start = null
-    if (ear.write) ear.write(true)
+    const dur = Math.min(3400, 900 + text.length * 210)
+    let headY = row.mid, start = null
     await new Promise(done => {
       const step = (t) => {
         if (start === null) start = t
@@ -181,7 +198,7 @@ const Sparks = (() => {
           for (const y of ys) if (Math.abs(y - headY) < Math.abs(best - headY)) best = y
           headY += (best - headY) * 0.4
         }
-        drawText(x)
+        drawText(n, x)
         // white-hot head
         const g = c.createRadialGradient(x, headY, 0, x, headY, size * 0.16)
         g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,228,160,.85)'); g.addColorStop(1, 'rgba(255,170,80,0)')
@@ -189,10 +206,11 @@ const Sparks = (() => {
         const r = canvas.getBoundingClientRect()
         emit(r.left + x * (r.width / cw), r.top + headY * (r.height / ch), 5, { speed: 2.6, life: 480 })
         if (q < 1) requestAnimationFrame(step)
-        else { drawText(cw); if (ear.write) ear.write(false); done() }
+        else { drawText(n, cw); done() }
       }
       requestAnimationFrame(step)
     })
+    }
   }
 
   // A sparkler on the mouse in the hero; a pop of sparks on tap.

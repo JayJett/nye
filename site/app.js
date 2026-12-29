@@ -10,10 +10,17 @@
   }
 
   let code = (new URLSearchParams(location.search).get('i') || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+  // The link for everyone carries a party code instead. Whoever opens it types their name and gets their own invite.
+  const tidy = t => String(t || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+  const asked = tidy(new URLSearchParams(location.search).get('p'))
+  let party = asked || store.get('nyeParty') || ''
+  if (asked) store.set('nyeParty', asked)
+  // Keep the shared link in the address bar where there is one, so passing it on never hands over your own invite
+  const stay = () => history.replaceState(null, '', location.pathname + (party && store.get('nyeCode') === code ? '?p=' + party : '?i=' + code) + location.hash)
   if (code) store.set('nyeCode', code)
   else {
     code = store.get('nyeCode') || ''
-    if (code) history.replaceState(null, '', location.pathname + '?i=' + code + location.hash)
+    if (code) stay()
   }
 
   const mark = k => k + '_' + code + (state && state.me.round ? '_' + state.me.round : '')
@@ -23,6 +30,13 @@
 
   // ——— helpers ———
   const first = n => String(n || '').trim().split(/\s+/)[0]
+  // Names typed on the shared link are shown whole. Names the hosts added go by the first word, unless two people share it.
+  const myName = () => state.me.joined ? state.me.name : first(state.me.name)
+  function nick(x) {
+    const f = first(x.name); if (x.joined) return x.name
+    return (state.guests || state.everyone || state.crowd).filter(o => first(o.name).toLowerCase() === f.toLowerCase()).length > 1 ? x.name : f
+  }
+  const partyLink = () => location.origin + location.pathname + '?p=' + state.party_code
   const link = c => location.origin + location.pathname + '?i=' + c
   const listNames = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]
   const suburb = a => { const p = String(a).split(',').map(s => s.trim()).filter(Boolean); return p.length > 1 ? p[1] : p[0] }
@@ -98,7 +112,7 @@
     saving++
     try {
       const data = await call(act, p)
-      if (data.problem) { showMissing('notfound'); return false }
+      if (data.problem) { lost(); return false }
       apply(data); return true
     } catch (e) { if (say) say(e.message); else toast(e.message, true); return false }
     finally { saving--; if (btn) btn.disabled = false }
@@ -110,9 +124,9 @@
   }
 
   function showMissing(kind) {
-    $('loading').hidden = true; $('invite').hidden = true; $('hostView').hidden = true; $('intro').hidden = true; $('scene').hidden = true; $('missing').hidden = false
+    $('loading').hidden = true; $('join').hidden = true; $('invite').hidden = true; $('hostView').hidden = true; $('intro').hidden = true; $('scene').hidden = true; $('missing').hidden = false
     if (scene) scene.stop()
-    $('signIn').hidden = kind === 'offline'; $('retry').hidden = kind !== 'offline'
+    $('signIn').hidden = kind === 'offline'; $('retry').hidden = kind !== 'offline'; $('toJoin').hidden = !party || kind === 'offline'
     if (kind === 'notfound') {
       if (store.get('nyeCode') === code) store.set('nyeCode', '')
       $('missingTitle').textContent = 'This invite link doesn’t work'
@@ -120,8 +134,58 @@
     } else if (kind === 'offline') {
       $('missingTitle').textContent = 'Your invite didn’t load'
       $('missingText').textContent = 'Check your connection and try again.'
+    } else if (kind === 'closed') {
+      $('missingTitle').textContent = 'This link has been turned off'
+      $('missingText').textContent = 'Ask the person who sent it for a new one. If you’ve been in before, sign in with your name and PIN.'
+    } else {
+      $('missingTitle').textContent = 'Open your invite'
+      $('missingText').textContent = 'Sign in with your name and PIN, or open the link you were sent.'
     }
   }
+  // Their invite is gone (taken off the list, or the link was replaced). With the shared link they can start again.
+  function lost() {
+    if (!party) return showMissing('notfound')
+    if (store.get('nyeCode') === code) store.set('nyeCode', '')
+    code = ''; state = null; lastData = ''; view = 'invite'; introRun++; document.body.classList.remove('asking', 'intro-open', 'flying'); $('steps').hidden = true
+    askName()
+  }
+
+  // ——— the link for everyone: type a name, then open the invite ———
+  const NAME_LIMIT = 24
+  let joinDraw = 0
+  function drawJoinName() {
+    const t = $('joinInput').value.replace(/\s+/g, ' ').trim(), n = ++joinDraw, left = NAME_LIMIT - $('joinInput').value.length
+    $('joinName').classList.toggle('on', !!t); $('joinLeft').textContent = left > 6 ? '' : left === 1 ? '1 letter left' : left ? `${left} letters left` : `That’s the most that fits, ${NAME_LIMIT} letters`
+    if (t) requestAnimationFrame(() => { if (n === joinDraw) Sparks.writeName($('joinCanvas'), t, true, 92) })
+  }
+  function askName() {
+    $('loading').hidden = true; $('missing').hidden = true; $('invite').hidden = true; $('hostView').hidden = true; $('intro').hidden = true; $('scene').hidden = true
+    if (scene) scene.stop(); Sparks.setQuiet(false)
+    $('join').hidden = false; $('joinError').textContent = ''; drawJoinName(); loadScene()
+    if (matchMedia('(pointer: fine)').matches) $('joinInput').focus({ preventScroll: true })
+    post('nye_join', { party }).then(r => { if (!$('join').hidden && r && r.problem) deadParty(r.problem) }).catch(() => {})
+  }
+  function deadParty(problem) { party = ''; store.set('nyeParty', ''); showMissing(problem === 'closed' ? 'closed' : 'notfound') }
+  $('joinInput').addEventListener('input', () => { $('joinError').textContent = ''; drawJoinName() })
+  $('joinForm').addEventListener('submit', async e => {
+    e.preventDefault(); const btn = $('joinForm').querySelector('button'), err = $('joinError'), who = $('joinInput').value.replace(/\s+/g, ' ').trim()
+    err.textContent = ''; if (btn.disabled) return
+    const say = t => { err.textContent = t; $('joinInput').focus() }
+    if (!who) return say('Type your name.')
+    btn.disabled = true
+    try {
+      const r = await post('nye_join', { party, who })
+      if (r.code) { code = r.code; store.set('nyeCode', code); stay(); $('joinInput').blur(); $('join').hidden = true; $('loading').hidden = false; scrollTo(0, 0); await start() }
+      else if (r.problem === 'taken') say(`Someone called ${who} is already on the list. Add your last name or an initial. If that’s you, use the link you were sent, or sign in with your PIN.`)
+      else if (r.problem === 'name') say('Type your name using letters.')
+      else if (r.problem === 'long') say(`Keep it to ${NAME_LIMIT} letters.`)
+      else if (r.problem === 'busy') say('Lots of people are joining right now. Try again in a few minutes.')
+      else deadParty(r.problem)
+    } catch (x) { err.textContent = x.message }
+    btn.disabled = false
+  })
+  $('joinSignIn').onclick = () => { showMissing('signin'); $('siName').value = $('joinInput').value; $('siName').focus() }
+  $('toJoin').onclick = askName
 
   // ——— intro ———
   function alreadyLine(names) {
@@ -130,7 +194,7 @@
     return `${names[0]}, ${names[1]} and ${names.length - 2} others have already said yes.`
   }
   function introSteps() {
-    const s = state, me = s.me, name = first(me.name), start = s.event.starts_at
+    const s = state, me = s.me, name = myName(), start = s.event.starts_at
     const hosts = (s.hosts || []).map(first)
     const steps = [{ kind: 'name' }]
     if (me.is_host) {
@@ -148,7 +212,7 @@
       if (me.status === 'yes') steps.push({ text: 'You’ve already said yes.' })
       else if (me.status === 'maybe') steps.push({ text: 'You’re down as a maybe.' })
       else if (me.status === 'no') steps.push({ text: 'You said you can’t make it. You can still change that.' })
-      const yes = s.crowd.filter(c => !c.host && !c.me && c.status === 'yes').map(c => first(c.name))
+      const yes = s.crowd.filter(c => !c.host && !c.me && c.status === 'yes').map(c => nick(c))
       if (yes.length) steps.push({ text: alreadyLine(yes) })
     }
     return steps
@@ -251,7 +315,7 @@
 
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
   function flightLines() {
-    const s = state, me = s.me, name = first(me.name), hosts = (s.hosts || []).map(first), TL = Journey.TL
+    const s = state, me = s.me, name = myName(), hosts = (s.hosts || []).map(first), TL = Journey.TL
     const others = hosts.filter(h => h !== name), area = suburb(s.event.address)
     const lines = [{ at: TL.start + .5, to: TL.zoom - .4, text: 'The Milky Way' }, { at: TL.zoom - .15, to: TL.cutG[0] - .1, text: 'We’re about here' }, { at: TL.cutG[1], to: -.6, text: 'Our solar system' }]
     lines.push({ at: TL.lap[1] + .25, to: TL.dive[1] - .75, text: me.is_host ? (others.length ? `You’re hosting New Year’s Eve with ${listNames(others)}` : 'You’re hosting New Year’s Eve') : `${listNames(hosts)} ${hosts.length > 1 ? 'are' : 'is'} hosting New Year’s Eve` })
@@ -302,9 +366,10 @@
     line.style.opacity = 0; nameCv.style.opacity = 0; $('caption').className = 'caption'; $('caption').textContent = ''; $('month').hidden = true
     box.style.opacity = 1; box.classList.remove('clear'); box.hidden = false
     document.body.classList.add('intro-open')
-    if (!again) { await openGate(live, flight); if (!live()) return; await Promise.all([wait(320), Promise.race([flight, wait(1500)])]); if (!live()) return } else box.focus({ preventScroll: true })
+    if (!again) { await openGate(live, flight, state.me.joined ? { top: `${myName()}, you’ve got an invite` } : {}); if (!live()) return; await Promise.all([wait(320), Promise.race([flight, wait(1500)])]); if (!live()) return } else box.focus({ preventScroll: true })
     mood(); nameCv.style.opacity = 1
-    await Sparks.writeName(nameCv, first(state.me.name)); if (!live()) return
+    await Sparks.writeName(nameCv, myName()); if (!live()) return
+    { const r = nameCv.getBoundingClientRect(), y = r.top + r.height / 2; [[.12, -.5], [.88, -.6], [.5, -1]].forEach(([x, up], i) => setTimeout(() => { if (live()) Sparks.burst(r.left + r.width * x, Math.max(60, y + r.height * up), { n: 80, speed: 5 }) }, i * 190)) }
     // give a slow connection a few more seconds under the glowing name, then carry on without the flight
     const ready = await Promise.race([Promise.all([flight, hold(500)]).then(r => r[0]), wait(9000).then(() => false)])
     if (!live()) return
@@ -331,7 +396,7 @@
     $('introLine').style.opacity = 0; $('introName').style.opacity = 0; $('month').hidden = true; cap.className = 'caption'; cap.textContent = ''
     box.style.opacity = 1; box.classList.remove('clear'); box.hidden = false; document.body.classList.add('intro-open')
     // a tap first, so the sound is there before anything moves
-    await openGate(live, loadScene(), { top: `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${first(state.me.name)}`, word: 'Come in', hush: 'Come in without sound', sounds: ['fx', 'party', 'night'] })
+    await openGate(live, loadScene(), { top: `${phase() === 'after' ? 'Happy New Year' : 'Welcome back'}, ${myName()}`, word: 'Come in', hush: 'Come in without sound', sounds: ['fx', 'party', 'night'] })
     if (!live()) return
     const j = await Promise.race([loadScene(), wait(5000).then(() => null)])
     if (!live()) return
@@ -358,7 +423,7 @@
     box.hidden = true; box.style.opacity = 1; box.classList.remove('clear')
     document.body.classList.remove('intro-open')
     runScene(); mood()
-    if (view === 'invite') { $('heroTitle').focus({ preventScroll: true }); if (flew) Sparks.writeName($('nameCanvas'), first(state.me.name), false, NAME_MAX); askWhatsMissing() }
+    if (view === 'invite') { $('heroTitle').focus({ preventScroll: true }); if (flew) Sparks.writeName($('nameCanvas'), myName(), false, NAME_MAX); askWhatsMissing() }
   }
 
   $('skip').addEventListener('click', e => { e.stopPropagation(); closeIntro() })
@@ -375,7 +440,7 @@
     $('loading').hidden = true; $('missing').hidden = true
     $('invite').hidden = view !== 'invite'; $('hostView').hidden = view !== 'host'; $('scene').hidden = view !== 'invite'
     const hosts = (s.hosts || []).map(first)
-    const name = first(me.name)
+    const name = myName()
     document.title = `${name}, you’re invited to New Year’s Eve`
 
     if (ev.announcement) {
@@ -442,9 +507,9 @@
 
   // What the page is for changes through the night, so the order of its parts does too
   const ORDER = {
-    before: ['rsvp', 'rules', 'here', 'guestList', 'foodBlock', 'songBlock', 'predBlock', 'accessBlock'],
-    night: ['rules', 'songBlock', 'here', 'photoBlock', 'predBlock', 'foodBlock', 'guestList', 'plansBlock', 'accessBlock'],
-    after: ['photoBlock', 'predBlock', 'accessBlock']
+    before: ['rsvp', 'rules', 'groupBlock', 'here', 'guestList', 'foodBlock', 'songBlock', 'predBlock', 'accessBlock'],
+    night: ['rules', 'songBlock', 'here', 'photoBlock', 'predBlock', 'foodBlock', 'guestList', 'plansBlock', 'groupBlock', 'accessBlock'],
+    after: ['photoBlock', 'predBlock', 'groupBlock', 'accessBlock']
   }
   let laid = ''
   function layout(ph) {
@@ -453,6 +518,7 @@
     for (const id of new Set(Object.values(ORDER).flat())) $(id).hidden = !show.includes(id)
     if (state.me.is_host) $('rsvp').hidden = $('plansBlock').hidden = true
     if (!state.everyone) $('guestList').hidden = true
+    const group = state.event.settings.group_link || ''; if (/^https:\/\//.test(group)) $('groupLink').href = group; else $('groupBlock').hidden = true
     mood(); $('peekBar').hidden = !peek; if (peek) $('peekText').textContent = peek === 'night' ? 'Preview: on the night' : 'Preview: after midnight'
   }
 
@@ -560,7 +626,7 @@
   $('photoView').addEventListener('keydown', e => { if (e.key === 'Escape') closePhoto(); if (e.key === 'ArrowLeft') showPhoto(shown - 1); if (e.key === 'ArrowRight') showPhoto(shown + 1) })
   { let x0 = null; $('photoView').addEventListener('pointerdown', e => { x0 = e.clientX }); $('photoView').addEventListener('pointerup', e => { if (x0 == null) return; const d = e.clientX - x0; x0 = null; if (Math.abs(d) > 60) showPhoto(shown + (d < 0 ? 1 : -1)) }) }
 
-  // Each sentence the hosts write becomes one rule, with a picture picked from its words
+  // Each rule gets a picture picked from its words
   const ICONS = {
     bottle: 'M10 2h4v4.2c0 .9.5 1.5 1.2 2.3.8.9 1.3 1.8 1.3 3V20a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2v-8.500c0-1.200.5-2.100 1.300-3 .7-.8 1.200-1.400 1.200-2.300V2Zm-.5 11v4h5v-4h-5Z',
     no: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 3c1.500 0 2.900.5 4.100 1.300L6.300 16.100A7 7 0 0 1 12 5Zm0 14a7 7 0 0 1-4.100-1.300l9.800-9.800A7 7 0 0 1 12 19Z',
@@ -568,7 +634,7 @@
     star: 'M12 2l2.200 7.800L22 12l-7.800 2.200L12 22l-2.200-7.800L2 12l7.800-2.200L12 2Z'
   }
   function renderRules(info) {
-    const rules = (info || []).map(infoText).flatMap(t => String(t).match(/[^.!?]+[.!?]*/g) || []).map(t => t.trim().replace(/\.$/, '')).filter(Boolean)
+    const rules = (info || []).map(t => infoText(t).trim().replace(/([^.])\.$/, '$1')).filter(Boolean)
     $('rules').hidden = !rules.length || phase() === 'after'
     $('infoList').replaceChildren(...rules.map(t => {
       const li = el('li'), key = /^no\b|don.t|not allowed/i.test(t) ? 'no' : /byo|drink|bottle/i.test(t) ? 'bottle' : /snack|food|plate|share/i.test(t) ? 'snack' : 'star'
@@ -599,7 +665,7 @@
 
   const songsOf = t => String(t || '').split(' • ').map(x => x.trim()).filter(Boolean)
   function renderFood() {
-    const me = state.me, rows = state.crowd.filter(c => c.snack && !c.me).map(c => ({ who: first(c.name), what: picks(c.snack).join(', ') }))
+    const me = state.me, rows = state.crowd.filter(c => c.snack && !c.me).map(c => ({ who: nick(c), what: picks(c.snack).join(', ') }))
     if (me.snack && me.status !== 'no') rows.unshift({ who: 'You', what: picks(me.snack).join(', '), mine: true })
     const d = dietLine(); $('dietNote').textContent = d ? `Allergies and diets to keep in mind: ${d}.` : ''; $('dietNote').hidden = !d
     $('dietChange').hidden = !coming(); $('dietChange').textContent = me.diet == null ? 'Tell us about allergies' : 'Change my allergies'
@@ -617,7 +683,7 @@
   }
   function drawVibes(ul, vibes) { ul.hidden = !vibes.length; ul.replaceChildren(...vibes.map(([t, who]) => { const li = el('li', '', t); li.append(el('b', '', who.length > 1 ? `×${who.length}` : '')); li.title = who.join(', '); li.setAttribute('aria-label', `${t}, asked for by ${listNames(who)}`); return li })) }
   function renderSongs() {
-    const me = state.me, all = state.songs.filter(x => x.name !== me.name).map(x => ({ who: first(x.name), song: x.song }))
+    const me = state.me, all = state.songs.filter(x => !x.me).map(x => ({ who: nick(x), song: x.song }))
     if (me.song && me.status !== 'no') all.unshift({ who: 'You', song: me.song })
     const { vibes, list } = tally(all, 'You')
     drawVibes($('vibeList'), vibes); fillList($('songList'), list)
@@ -691,7 +757,7 @@
   }
   const fail = t => { if (t) Sound.fx('bad', { g: .7 }); $('stepError').textContent = t || '' }
   function drawStep() {
-    const key = steps[at], me = state.me, main = $('stepMain'), name = first(me.name), hint = $('stepHint'), next = $('stepNext')
+    const key = steps[at], me = state.me, main = $('stepMain'), name = myName(), hint = $('stepHint'), next = $('stepNext')
     fail(''); main.replaceChildren(); next.hidden = false; next.disabled = false
     next.textContent = editingStep ? 'Save' : at === steps.length - 1 ? 'Done' : 'Continue'
     $('stepBack').style.visibility = at || editingStep ? 'visible' : 'hidden'; $('stepBack').textContent = editingStep ? 'Cancel' : 'Back'
@@ -716,7 +782,7 @@
       const need = dishesFor(me.plus_count), many = need > 1, d = dietLine()
       $('stepQ').textContent = 'What food are you bringing?'
       hint.textContent = (me.food_state === 'redo' ? 'The hosts asked you to pick something else. ' : '') + (many ? `There are ${me.plus_count + 1} of you, so pick ${need} dishes.` : me.plus_count ? `There are ${me.plus_count + 1} of you, so bring plenty.` : 'Something filling to share.') + ' Chips and dip don’t count.' + (d ? ` Coming: ${d}.` : '')
-      const taken = {}; for (const c of state.crowd) if (!c.me) for (const t of picks(c.snack)) taken[t.toLowerCase()] = first(c.name)
+      const taken = {}; for (const c of state.crowd) if (!c.me) for (const t of picks(c.snack)) taken[t.toLowerCase()] = nick(c)
       if (!many && pick.foods.length && !FOOD.includes(pick.foods[0])) { pick.other = pick.foods.join(' and '); pick.foods = [] }
       const mine = el('div', 'opts picked'), row = el('div', 'opts'), lab = el('div', 'field'), cap = el('label', '', many ? 'Or add your own' : 'Or something else'), line = el('div', 'inline'), box = el('input'), add = el('button', '', 'Add')
       cap.htmlFor = box.id = 'stepFood'; box.maxLength = 60; box.autocomplete = 'off'; box.enterKeyHint = 'next'; box.value = pick.other; box.placeholder = 'e.g. Lasagne'; add.type = 'button'; add.hidden = !many
@@ -762,7 +828,7 @@
       box.oninput = () => { pick.song = box.value; fail('') }; box.addEventListener('keydown', e => { if (e.key === 'Enter' && box.value.trim()) { e.preventDefault(); put() } })
       line.append(box, add); lab.append(cap, line); main.append(mine, tabs, list, lab); show(pick.tab); redraw()
     } else {
-      $('stepQ').textContent = me.has_pin ? 'Change your PIN' : 'Set a PIN'; hint.textContent = `So you can open your invite without the link. Use ${me.is_host ? 'at least 6' : '4 or more'} numbers, but not your bank PIN.`
+      $('stepQ').textContent = me.has_pin ? 'Change your PIN' : 'Set a PIN'; hint.textContent = `${me.joined ? 'So you can get back to your invite on another phone.' : 'So you can open your invite without the link.'} Use ${me.is_host ? 'at least 6' : '4 or more'} numbers, but not your bank PIN.`
       const lab = el('label', 'field'), box = el('input', 'pin'); box.id = 'stepPin'; box.inputMode = 'numeric'; box.maxLength = 8; box.autocomplete = 'new-password'; box.value = pick.pin; box.oninput = () => { box.value = pick.pin = box.value.replace(/\D/g, ''); fail('') }
       lab.append(el('span', '', 'Your PIN'), box); main.append(lab, el('p', 'hint', `Then sign in as ${me.name} at ${home()}`))
     }
@@ -817,12 +883,12 @@
   $('plusChange').onclick = () => openSteps(['plus'], true)
   $('pinSet').onclick = () => openSteps(['pin'], true)
   $('linkCopy').onclick = async () => toast(await copy(link(code)) ? 'Your link is copied' : 'Couldn’t copy. Try again.')
-  $('signOut').onclick = () => { store.set('nyeCode', ''); location.href = location.pathname }
+  $('signOut').onclick = () => { store.set('nyeCode', ''); location.href = location.pathname + (party ? '?p=' + party : '') }
   $('signIn').addEventListener('submit', async e => {
     e.preventDefault(); const btn = $('signIn').querySelector('button'), err = $('siError'); err.textContent = ''; btn.disabled = true
     try {
       const r = await post('nye_sign_in', { who: $('siName').value, pin: $('siPin').value.trim() })
-      if (r.code) { code = r.code; store.set('nyeCode', code); history.replaceState(null, '', location.pathname + '?i=' + code); $('siPin').value = ''; $('missing').hidden = true; $('loading').hidden = false; loadScene(); start() }
+      if (r.code) { code = r.code; store.set('nyeCode', code); stay(); $('siPin').value = ''; $('missing').hidden = true; $('loading').hidden = false; loadScene(); start() }
       else err.textContent = r.problem === 'locked' ? 'Too many wrong tries. Wait 15 minutes, use your link, or ask a host to clear your PIN.' : 'That name and PIN don’t match. Use your name the way it’s written on your invite.'
     } catch (x) { err.textContent = x.message }
     btn.disabled = false
@@ -845,8 +911,8 @@
   const replyLabel = { pending: 'No reply', yes: 'Coming', maybe: 'Maybe', no: 'Can’t come' }
   let hostTab = 'guests', filter = 'all'
   const hasFood = x => x.snack || !(x.status === 'yes' || x.status === 'maybe')
-  const FILTERS = [['all', 'Everyone', () => true], ['yes', 'Coming', x => x.status === 'yes'], ['maybe', 'Maybe', x => x.status === 'maybe'], ['pending', 'No reply', x => x.status === 'pending'], ['no', 'Can’t come', x => x.status === 'no'], ['nofood', 'No food picked', x => !hasFood(x)], ['check', 'Food to check', x => x.food_state === 'check']]
-  const SWITCHES = [['replies_open', 'Replies are open', 'Guests can say whether they’re coming. Turn off to lock in numbers.'], ['plus_ones', 'Plus-ones are open', 'Guests can add as many people as they like. Turn off to stop new ones.'], ['ask_food', 'Guests must pick food', 'They choose before they see the invite.'], ['ask_diet', 'Guests are asked about allergies', 'They answer before they see the invite.'], ['ask_music', 'Guests must pick music', 'They choose before they see the invite.'], ['list_open', 'Guests see everyone’s replies', 'Turn off and only hosts see the guest list.']]
+  const FILTERS = [['all', 'Everyone', () => true], ['yes', 'Coming', x => x.status === 'yes'], ['maybe', 'Maybe', x => x.status === 'maybe'], ['pending', 'No reply', x => x.status === 'pending'], ['no', 'Can’t come', x => x.status === 'no'], ['nofood', 'No food picked', x => !hasFood(x)], ['check', 'Food to check', x => x.food_state === 'check'], ['joined', 'Joined by link', x => x.joined]]
+  const SWITCHES = [['replies_open', 'Replies are open', 'Guests can say whether they’re coming. Turn off to lock in numbers.'], ['plus_ones', 'Plus-ones are open', 'Guests can add as many people as they like. Turn off to stop new ones.'], ['ask_food', 'Guests must pick food', 'They choose before they see the invite.'], ['ask_diet', 'Guests are asked about allergies', 'They answer before they see the invite.'], ['ask_music', 'Guests must pick music', 'They choose before they see the invite.'], ['open_link', 'The link for anyone works', 'Turn off to stop new people joining. Everyone already on the list keeps their invite.'], ['list_open', 'Guests see everyone’s replies', 'Turn off and only hosts see the guest list.']]
   function renderHost() {
     const s = state, g = s.guests || [], k = s.counts, set = s.event.settings
     const st = $('stats'); st.replaceChildren()
@@ -856,19 +922,19 @@
     st.append(el('p', 'wide', `Coming includes ${plus} plus-one${plus === 1 ? '' : 's'}. ${opened} of ${guests.length} guests have opened their invite.`))
     for (const b of $('hostTabs').children) { const on = b.dataset.tab === hostTab; b.setAttribute('aria-pressed', String(on)); $('tab-' + b.dataset.tab).hidden = !on }
     const look = g.filter(x => x.food_state === 'check' && x.snack && x.status !== 'no'); $('hostTabs').children[1].textContent = look.length ? `Food and music (${look.length})` : 'Food and music'
-    renderChecks(look, g)
+    renderChecks(look, g); renderShare()
 
     $('guestFilter').replaceChildren(...FILTERS.map(([key, label, test]) => { const n = g.filter(test).length; if (!n && key !== 'all' && key !== filter) return null; const b = option(`${label} ${n}`, filter === key, () => { filter = key; editing = null; renderHost() }); return b }).filter(Boolean))
     if (!editing && !typing($('guestRows'))) renderRows()
 
     const eaters = g.filter(x => x.snack && x.status !== 'no'), dishes = {}
-    for (const x of eaters) for (const t of picks(x.snack)) { const key = t.toLowerCase(); (dishes[key] = dishes[key] || { what: t, who: [] }).who.push(first(x.name)) }
+    for (const x of eaters) for (const t of picks(x.snack)) { const key = t.toLowerCase(); (dishes[key] = dishes[key] || { what: t, who: [] }).who.push(nick(x)) }
     const nd = eaters.reduce((n, x) => n + picks(x.snack).length, 0)
     $('hostFoodQ').textContent = `${nd} ${nd === 1 ? 'dish' : 'dishes'} for ${k.heads} ${k.heads === 1 ? 'person' : 'people'}`
     $('hostFood').replaceChildren(...Object.values(dishes).sort((a, b) => b.who.length - a.who.length).map(d => { const li = el('li'); li.append(el('span', 'what', d.what), el('span', d.who.length > 1 ? 'who twice' : 'who', listNames(d.who))); return li }))
     if (!eaters.length) $('hostFood').append(el('li', 'none', 'Nobody has picked food yet.'))
-    const none = g.filter(x => !hasFood(x)).map(x => first(x.name)); $('hostFoodMissing').textContent = none.length ? `Still to pick: ${listNames(none)}.` : ''
-    const m = tally(s.songs.map(x => ({ who: first(x.name), song: x.song }))); drawVibes($('hostVibes'), m.vibes); fillList($('hostSongs'), m.list)
+    const none = g.filter(x => !hasFood(x)).map(x => nick(x)); $('hostFoodMissing').textContent = none.length ? `Still to pick: ${listNames(none)}.` : ''
+    const m = tally(s.songs.map(x => ({ who: nick(x), song: x.song }))); drawVibes($('hostVibes'), m.vibes); fillList($('hostSongs'), m.list)
     if (!m.list.length && !m.vibes.length) $('hostSongs').append(el('li', 'none', 'No music requested yet.'))
     const n = k.sealed
     $('hostSealed').textContent = Array.isArray(s.predictions) ? `${s.predictions.length} ${s.predictions.length === 1 ? 'prediction is' : 'predictions are'} showing on the invite.` : n ? `${n} ${n === 1 ? 'prediction is' : 'predictions are'} hidden until midnight, from hosts too.` : 'None yet. They stay hidden until midnight, from hosts too.'
@@ -885,22 +951,39 @@
       $('fAddress').value = ev.address; $('fStart').value = hhmm(ev.starts_at); $('fFine').value = fineText()
       for (const [id, k] of [['fFind', 'house'], ['fBays', 'bays'], ['fStreet', 'street'], ['fDoor', 'door']]) $(id).value = places()[k][1]
       $('fStreetName').value = ev.settings.street_name || ''; $('fThanks').value = ev.settings.thanks || `Thanks for seeing in ${nextYear()} with us.`
-      const rows = $('infoRows'), info = (ev.info || []).map(infoText).slice(0, 6); while (info.length < 6) info.push('')
-      rows.replaceChildren(...info.map((v, i) => { const b = el('input'); b.maxLength = 160; b.value = v; b.setAttribute('aria-label', `Rule ${i + 1}`); if (!v) b.placeholder = 'e.g. Shoes off inside'; return b }))
+      $('fGroup').value = ev.settings.group_link || ''
     }
+    if (!rulesDirty) { const info = (s.event.info || []).map(infoText).filter(Boolean); $('infoRows').replaceChildren(...info.map(ruleRow)); numberRules() }
+  }
+
+  function renderShare() {
+    const on = state.event.settings.open_link
+    $('shareText').textContent = on ? 'Send it to a group chat or post it. People type their name, then get their own invite and land on the guest list. Anyone who has it can see the address.' : 'It’s turned off, so nobody new can join. Turn it back on in Settings.'
+    $('shareUrl').textContent = partyLink().replace(/^https?:\/\//, ''); $('shareUrl').hidden = $('shareSend').hidden = $('shareCopy').hidden = !on
+    if (!$('shareNew')) { const b = twice('Replace link', 'Tap again. The old link stops working', async x => { if (await save('host_event', { new_party_link: 'true' }, x)) toast('New link made. The old one no longer works.') }); b.id = 'shareNew'; $('shareBtns').append(b) }
+    $('shareNew').hidden = !on
+  }
+
+  // House rules: any number of them, each with its own row
+  let rulesDirty = false
+  function numberRules() { [...$('infoRows').children].forEach((li, i) => { li.querySelector('input').setAttribute('aria-label', `Rule ${i + 1}`); li.querySelector('button').setAttribute('aria-label', `Remove rule ${i + 1}`) }); $('rulesSave').disabled = !rulesDirty }
+  function ruleRow(v) {
+    const li = el('li'), box = el('input'), x = el('button', 'x', 'Remove'); box.maxLength = 160; box.value = v || ''; box.placeholder = 'e.g. Shoes off inside'; x.type = 'button'
+    x.onclick = () => { const next = li.nextElementSibling || li.previousElementSibling; li.remove(); rulesDirty = true; numberRules(); (next ? next.querySelector('input') : $('ruleAdd')).focus({ preventScroll: true }) }
+    li.append(box, x); return li
   }
 
   // Food people typed themselves, waiting for a host to look at it, and who can't eat what
   function renderChecks(look, g) {
     $('checkBlock').hidden = !look.length
     $('checkList').replaceChildren(...look.map(x => {
-      const li = el('li'), t = el('div', 'dish'), row = el('div', 'btns'), yes = el('button', '', 'Looks good'); yes.type = 'button'; t.append(el('b', '', picks(x.snack).join(', ')), el('span', '', x.plus_count ? `${first(x.name)} and ${x.plus_count} more` : first(x.name)))
-      yes.onclick = async () => { if (await save('host_update', { id: x.id, food_ok: 'true' }, yes)) toast(`${first(x.name)}’s food is approved`) }
-      row.append(yes, twice('Ask for something else', 'Tap again to clear it', async b => { if (await save('host_update', { id: x.id, food_redo: 'true' }, b)) toast(`${first(x.name)} will be asked to pick again`) })); li.append(t, row); return li
+      const li = el('li'), t = el('div', 'dish'), row = el('div', 'btns'), yes = el('button', '', 'Looks good'); yes.type = 'button'; t.append(el('b', '', picks(x.snack).join(', ')), el('span', '', x.plus_count ? `${nick(x)} and ${x.plus_count} more` : nick(x)))
+      yes.onclick = async () => { if (await save('host_update', { id: x.id, food_ok: 'true' }, yes)) toast(`${nick(x)}’s food is approved`) }
+      row.append(yes, twice('Ask for something else', 'Tap again to clear it', async b => { if (await save('host_update', { id: x.id, food_redo: 'true' }, b)) toast(`${nick(x)} will be asked to pick again`) })); li.append(t, row); return li
     }))
     const fed = g.filter(x => x.diet && x.status !== 'no'), quiet = g.filter(x => x.diet == null && (x.status === 'yes' || x.status === 'maybe'))
-    fillList($('hostDiet'), fed.map(x => ({ who: first(x.name), what: picks(x.diet).join(', ') }))); if (!fed.length) $('hostDiet').append(el('li', 'none', 'Nothing to cook around so far.'))
-    $('hostDietMissing').textContent = quiet.length ? `Not answered yet: ${listNames(quiet.map(x => first(x.name)))}.` : ''
+    fillList($('hostDiet'), fed.map(x => ({ who: nick(x), what: picks(x.diet).join(', ') }))); if (!fed.length) $('hostDiet').append(el('li', 'none', 'Nothing to cook around so far.'))
+    $('hostDietMissing').textContent = quiet.length ? `Not answered yet: ${listNames(quiet.map(x => nick(x)))}.` : ''
   }
   function guestRow(x) {
     const li = el('li', 'guest'), mine = x.id === state.me.id
@@ -917,18 +1000,19 @@
     if (x.note) lines.push('Intro line: ' + x.note)
     const m = el('p', 'g-meta'); lines.forEach(t => m.append(t, el('br')))
     if (!x.is_host) m.append(el('span', x.opened_at ? 'seen' : '', x.opened_at ? 'Opened ' + ago(x.opened_at) : 'Not opened yet'))
+    if (x.joined) m.append(el('span', '', ', joined by link'))
     if (x.pin_locked) m.append(el('span', 'locked', ' PIN locked after wrong tries'))
     if (m.childNodes.length) li.append(m)
 
     const act = el('div', 'g-actions'), chase = x.opened_at && !x.is_host && (x.status === 'pending' || !hasFood(x))
     if (!mine) { const b = el('button', 'send', chase ? 'Send reminder' : 'Send invite'); b.type = 'button'; b.onclick = () => sendInvite(x, chase); act.append(b) }
     const cp = el('button', '', 'Copy link'); cp.type = 'button'
-    cp.onclick = async () => toast(await copy(link(x.code)) ? (mine ? 'Your host link is copied' : `${first(x.name)}’s link is copied`) : 'Couldn’t copy. Try again.')
+    cp.onclick = async () => toast(await copy(link(x.code)) ? (mine ? 'Your host link is copied' : `${nick(x)}’s link is copied`) : 'Couldn’t copy. Try again.')
     const ed = el('button', '', editing === x.id ? 'Close' : 'Edit'); ed.type = 'button'
     ed.onclick = () => { editing = editing === x.id ? null : x.id; renderRows() }
     act.append(cp, ed)
     // the whole thing from the top: intro, questions and PIN. Their link stays the same.
-    const again = twice(mine ? 'Restart mine' : 'Restart', mine ? 'Tap again to clear yours and start over' : `Tap again to clear ${first(x.name)}’s answers`, async b => { if (await save('host_update', { id: x.id, restart: 'true' }, b)) { editing = null; if (!mine) { renderHost(); toast(`${first(x.name)} gets the intro and all the questions again next time`) } } }); again.className = 'again'
+    const again = twice(mine ? 'Restart mine' : 'Restart', mine ? 'Tap again to clear yours and start over' : `Tap again to clear ${nick(x)}’s answers`, async b => { if (await save('host_update', { id: x.id, restart: 'true' }, b)) { editing = null; if (!mine) { renderHost(); toast(`${nick(x)} gets the intro and all the questions again next time`) } } }); again.className = 'again'
     if (mine || x.opened_at || x.snack || x.song || x.diet != null || (!x.is_host && x.status !== 'pending')) act.append(again)   // nothing to restart until they've been in
     li.append(act)
     if (editing === x.id) li.append(editPanel(x))
@@ -949,7 +1033,7 @@
   }
   const dots = t => t.split(';').map(v => v.trim()).filter(Boolean).join(' • ')
   function editPanel(x) {
-    const f = el('div', 'g-edit'), mine = x.id === state.me.id, who = first(x.name)
+    const f = el('div', 'g-edit'), mine = x.id === state.me.id, who = nick(x)
     const lab = (text, input, cls) => { const l = el('label', cls || ''); l.append(el('span', '', text), input); return l }
     const text = (v, max, ph) => { const b = el('input'); b.value = v || ''; b.maxLength = max; b.autocomplete = 'off'; if (ph) b.placeholder = ph; return b }
     const reply = select(Object.entries(replyLabel), x.status), plus = text(String(x.plus_count), 2); plus.type = 'number'; plus.min = 0; plus.max = 99; plus.inputMode = 'numeric'
@@ -969,13 +1053,16 @@
   }
 
   async function sendInvite(x, chase) {
-    const text = chase ? `${first(x.name)}, ${x.status === 'pending' ? 'are you coming to New Year’s Eve? Tell us here' : 'you still need to pick the food you’re bringing to New Year’s Eve. Do it here'}: ${link(x.code)}` : x.is_host
-      ? `${first(x.name)}, here’s your host link for New Year’s Eve. It opens the guest list and host tools: ${link(x.code)}`
-      : `${first(x.name)}, you’re invited to New Year’s Eve at ours. Your invite: ${link(x.code)}`
+    const text = chase ? `${nick(x)}, ${x.status === 'pending' ? 'are you coming to New Year’s Eve? Tell us here' : 'you still need to pick the food you’re bringing to New Year’s Eve. Do it here'}: ${link(x.code)}` : x.is_host
+      ? `${nick(x)}, here’s your host link for New Year’s Eve. It opens the guest list and host tools: ${link(x.code)}`
+      : `${nick(x)}, you’re invited to New Year’s Eve at ours. Your invite: ${link(x.code)}`
+    shareText(text, `Message for ${nick(x)} copied. Paste it into a text or DM.`)
+  }
+  async function shareText(text, ok) {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
       try { await navigator.share({ text }); return } catch (e) { if (e && e.name === 'AbortError') return }
     }
-    toast(await copy(text) ? `Message for ${first(x.name)} copied. Paste it into a text or DM.` : 'Couldn’t copy. Use Copy link instead.')
+    toast(await copy(text) ? ok : 'Couldn’t copy. Use Copy link instead.')
   }
 
   // ——— countdown + midnight ———
@@ -1037,15 +1124,15 @@
   for (const b of $('hostTabs').children) b.onclick = () => { hostTab = b.dataset.tab; editing = null; renderHost() }
   const copied = async (text, ok) => toast(await copy(text) ? ok : 'Couldn’t copy. Try again.')
   $('copyRemind').onclick = () => {
-    const g = (state.guests || []).filter(x => !x.is_host), quiet = g.filter(x => x.status === 'pending').map(x => first(x.name)), hungry = g.filter(x => !hasFood(x)).map(x => first(x.name))
+    const g = (state.guests || []).filter(x => !x.is_host), quiet = g.filter(x => x.status === 'pending').map(x => nick(x)), hungry = g.filter(x => !hasFood(x)).map(x => nick(x))
     if (!quiet.length && !hungry.length) return toast('Everyone has replied and picked food')
-    copied(['New Year’s Eve reminder.', quiet.length ? `Still waiting to hear if you’re coming: ${listNames(quiet)}.` : '', hungry.length ? `Still to pick food: ${listNames(hungry)}.` : '', `Open the invite link we sent you, or sign in with your name and PIN at ${location.origin + location.pathname}`].filter(Boolean).join('\n'), 'Reminder copied. Paste it in the group chat.')
+    copied(['New Year’s Eve reminder.', quiet.length ? `Still waiting to hear if you’re coming: ${listNames(quiet)}.` : '', hungry.length ? `Still to pick food: ${listNames(hungry)}.` : '', state.event.settings.open_link ? `Open your invite here: ${partyLink()}` : `Open the invite link we sent you, or sign in with your name and PIN at ${location.origin + location.pathname}`].filter(Boolean).join('\n'), 'Reminder copied. Paste it in the group chat.')
   }
   $('copyList').onclick = () => {
     const g = state.guests || [], line = x => `${x.name}${x.plus_count ? ` +${x.plus_count}` : ''}${x.plus_names ? ` (${x.plus_names})` : ''}${x.snack && x.status !== 'no' ? `, ${picks(x.snack).join(' and ')}` : ''}${x.diet && x.status !== 'no' ? ` [${picks(x.diet).join(', ')}]` : ''}`
     copied(`${state.counts.heads} people coming\n\n` + GROUPS.map(([key, label]) => { const l = g.filter(x => x.status === key); return l.length ? `${label}\n${l.map(line).join('\n')}` : '' }).filter(Boolean).join('\n\n'), 'Guest list copied')
   }
-  $('copyMusic').onclick = () => { const m = tally(state.songs.map(x => ({ who: first(x.name), song: x.song }))); if (!m.vibes.length && !m.list.length) return toast('No music requested yet'); copied([...m.vibes.map(([t, w]) => `${t} (${w.length})`), '', ...m.list.map(x => x.what)].join('\n').trim(), 'Music list copied') }
+  $('copyMusic').onclick = () => { const m = tally(state.songs.map(x => ({ who: nick(x), song: x.song }))); if (!m.vibes.length && !m.list.length) return toast('No music requested yet'); copied([...m.vibes.map(([t, w]) => `${t} (${w.length})`), '', ...m.list.map(x => x.what)].join('\n').trim(), 'Music list copied') }
   $('addGuest').addEventListener('submit', async e => {
     e.preventDefault()
     const names = $('addName').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean), btn = $('addGuest').querySelector('button'), left = []; let n = 0
@@ -1059,13 +1146,21 @@
     if (await save('host_event', { announcement: v }, $('annForm').querySelector('button'))) { $('annInput').blur(); toast('Posted to every invite') }
   })
   $('annClear').onclick = async () => { if (await save('host_event', { announcement: '' }, $('annClear'))) { $('annInput').value = ''; toast('Message removed') } }
+  $('shareCopy').onclick = () => copied(partyLink(), 'Invite link copied')
+  $('shareSend').onclick = () => shareText(`You’re invited to New Year’s Eve at ours. Open it and put your name in: ${partyLink()}`, 'Invite copied. Paste it into a chat or post.')
+  $('rulesForm').addEventListener('input', () => { rulesDirty = true; numberRules() })
+  $('ruleAdd').onclick = () => { const li = ruleRow(''); $('infoRows').append(li); rulesDirty = true; numberRules(); li.querySelector('input').focus() }
+  $('rulesForm').addEventListener('submit', async e => {
+    e.preventDefault()
+    const info = [...$('infoRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean)
+    if (await save('host_event', { info }, $('rulesSave'))) { rulesDirty = false; renderHost(); toast(info.length ? 'House rules saved' : 'House rules removed from the invite') }
+  })
   $('detailsForm').addEventListener('input', () => { detailsDirty = true })
   $('detailsForm').addEventListener('submit', async e => {
     e.preventDefault()
-    const info = [...document.querySelectorAll('#infoRows input')].map(i => i.value.trim()).filter(Boolean)
     const day = parts(state.event.starts_at, { year: 'numeric', month: '2-digit', day: '2-digit' })
     const t = $('fStart').value || hhmm(state.event.starts_at)
-    const ok = await save('host_event', { address: $('fAddress').value, info, settings: { fine_print: $('fFine').value, find_text: $('fFind').value, bays_text: $('fBays').value, street_name: $('fStreetName').value, street_text: $('fStreet').value, door_text: $('fDoor').value, thanks: $('fThanks').value }, starts_at: `${day.year}-${day.month}-${day.day}T${t}:00+13:00` }, $('detailsForm').querySelector('button'))
+    const ok = await save('host_event', { address: $('fAddress').value, settings: { group_link: $('fGroup').value.trim(), fine_print: $('fFine').value, find_text: $('fFind').value, bays_text: $('fBays').value, street_name: $('fStreetName').value, street_text: $('fStreet').value, door_text: $('fDoor').value, thanks: $('fThanks').value }, starts_at: `${day.year}-${day.month}-${day.day}T${t}:00+13:00` }, $('detailsForm').querySelector('button'))
     if (ok) { detailsDirty = false; renderHost(); toast('Details saved') }
   })
 
@@ -1078,10 +1173,10 @@
   })
 
   async function start() {
-    if (!code) { $('loading').hidden = true; $('missing').hidden = false; return }
+    if (!code) { if (party) askName(); else showMissing('signin'); return }
     try {
       const data = await call('read')
-      if (!data || data.problem) { showMissing('notfound'); return }
+      if (!data || data.problem) { lost(); return }
       if (data.me.is_host && location.hash === '#host') view = 'host'
       heroInstant = view === 'invite'
       apply(data)
