@@ -11,7 +11,6 @@
 <meta property="og:site_name" content="New Year’s Eve">
 <meta property="og:title" content="You’re invited to New Year’s Eve">
 <meta property="og:description" content="Thursday 31 December, from 7pm, in Brooklyn.">
-<meta property="og:url" content="__SITE__/">
 <meta property="og:image" content="__SITE__/preview.jpg?v=5">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -23,7 +22,7 @@
 <link rel="preload" href="fonts/sacramento.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="journey.js?v=8" as="script">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div id="scene" aria-hidden="true" hidden><canvas id="house"></canvas></div>
@@ -32,6 +31,19 @@
 <main id="loading" class="screen" aria-label="Opening your invite">
   <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
   <p>Opening your invite…</p>
+</main>
+
+<main id="join" class="screen join" hidden>
+  <h1 id="joinTitle" tabindex="-1">What’s your name?</h1>
+  <p id="joinHint">It goes in lights on your invite, and on the guest list.</p>
+  <div class="join-name" id="joinName" aria-hidden="true"><canvas id="joinCanvas"></canvas></div>
+  <form id="joinForm" class="sign-in">
+    <label class="field"><span>Your name</span><input id="joinInput" maxlength="24" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="joinLeft" required></label>
+    <p id="joinLeft" class="join-left"></p>
+    <p id="joinError" class="step-error" role="alert"></p>
+    <button class="next">Open my invite</button>
+  </form>
+  <button type="button" id="joinSignIn" class="text-btn">Been here before? Sign in with your PIN</button>
 </main>
 
 <main id="missing" class="screen" hidden>
@@ -44,6 +56,7 @@
     <button class="next">Open my invite</button>
     <p class="hint">No PIN yet? Open your link once and set one. If you’ve lost the link, ask the person who invited you.</p>
   </form>
+  <button type="button" id="toJoin" class="text-btn" hidden>New here? Enter your name</button>
   <button type="button" id="retry" class="ghost" hidden>Try again</button>
 </main>
 
@@ -120,6 +133,12 @@
   <section class="rules" id="rules" aria-labelledby="rulesQ">
     <h2 id="rulesQ">House rules</h2>
     <ul id="infoList"></ul>
+  </section>
+
+  <section class="block" id="groupBlock" aria-labelledby="groupQ" hidden>
+    <h2 class="q big" id="groupQ">Facebook group</h2>
+    <p class="hint">The invite is posted there too.</p>
+    <a id="groupLink" class="ghost link" target="_blank" rel="noopener">Open the Facebook group</a>
   </section>
 
   <section class="block here" id="here" aria-labelledby="hereQ">
@@ -237,6 +256,12 @@
   </nav>
 
   <div id="tab-guests">
+    <section class="block" aria-labelledby="shareQ">
+      <p class="q" id="shareQ">Invite link for anyone</p>
+      <p id="shareText" class="hint"></p>
+      <p id="shareUrl" class="share-url"></p>
+      <div class="btns" id="shareBtns"><button type="button" id="shareSend">Send the invite</button><button type="button" id="shareCopy" class="ghost">Copy link</button></div>
+    </section>
     <section class="block" aria-label="Guests">
       <div id="guestFilter" class="opts filter"></div>
       <ul id="guestRows" class="guests"></ul>
@@ -287,6 +312,14 @@
         <div class="btns"><button>Post</button><button type="button" id="annClear" class="ghost">Remove</button></div>
       </form>
     </section>
+    <section class="block" aria-labelledby="rulesEditQ">
+      <form id="rulesForm">
+        <p class="q" id="rulesEditQ">House rules</p>
+        <p id="rulesHint" class="hint">Add as many as you like. Guests see them in this order.</p>
+        <ol id="infoRows" class="rule-rows"></ol>
+        <div class="btns"><button type="button" id="ruleAdd" class="ghost">Add a rule</button><button id="rulesSave">Save rules</button></div>
+      </form>
+    </section>
     <section class="block" aria-labelledby="switchQ">
       <p class="q" id="switchQ">What guests can do</p>
       <div id="switches" class="switches"></div>
@@ -302,10 +335,6 @@
         <label class="field"><span>Address</span><input id="fAddress" maxlength="120" required></label>
         <label class="field"><span>Start time on 31 December</span><input id="fStart" type="time" required></label>
         <fieldset class="info-rows">
-          <legend>House rules</legend>
-          <div id="infoRows"></div>
-        </fieldset>
-        <fieldset class="info-rows">
           <legend>Getting here and parking</legend>
           <label class="field"><span>How to find you</span><textarea id="fFind" maxlength="200" rows="3"></textarea></label>
           <label class="field"><span>Visitor parking</span><textarea id="fBays" maxlength="200" rows="2"></textarea></label>
@@ -313,6 +342,7 @@
           <label class="field"><span>Street parking</span><textarea id="fStreet" maxlength="200" rows="2"></textarea></label>
           <label class="field"><span>Outside your place</span><textarea id="fDoor" maxlength="200" rows="2"></textarea></label>
         </fieldset>
+        <label class="field"><span>Facebook group link. Leave empty to hide it.</span><input id="fGroup" type="url" inputmode="url" maxlength="300" placeholder="https://"></label>
         <label class="field"><span>Thank you line after midnight</span><input id="fThanks" maxlength="200"></label>
         <label class="field"><span>Fine print at the bottom. Leave empty to hide it.</span><textarea id="fFine" maxlength="400" rows="4"></textarea></label>
         <button>Save details</button>
@@ -323,7 +353,7 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="sound.js?v=2" defer></script>
-<script src="sparks.js?v=6" defer></script>
-<script src="app.js?v=11" defer></script>
+<script src="sparks.js?v=7" defer></script>
+<script src="app.js?v=12" defer></script>
 </body>
 </html>
